@@ -1,0 +1,26 @@
+{
+  "version": "1.0",
+  "success": {
+    "required": ["time", "tool", "params", "result", "message"],
+    "types": {
+      "time": "string",
+      "tool": "string",
+      "params": "object",
+      "result": "string",
+      "message": "string"
+    },
+    "allowedResults": ["pass"]
+  },
+  "denied": {
+    "required": ["time", "tool", "params", "result", "message"],
+    "types": {
+      "time": "string",
+      "tool": "string",
+      "params": "object",
+      "result": "string",
+      "message": "string"
+    },
+    "allowedResults": ["denied"],
+    "allowedReasonKeywords": ["拒绝", "越权", "不在边界"]
+  }
+}

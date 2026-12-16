@@ -1,0 +1,20 @@
+# 密钥文件 —— 绝对不要入库！
+.env
+.env.*
+!.env.example
+
+# 依赖与系统文件
+node_modules/
+.DS_Store
+Thumbs.db
+*.log
+
+# 项目内部数据与临时文件
+.codebuddy/
+_*
+
+# 压缩包与旧交付包，避免把历史密钥或大文件提交
+*.zip
+
+# Git 自身目录不作为内容提交
+.git/

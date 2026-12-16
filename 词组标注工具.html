@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NovelFlow · 词组标注工具</title>
+<style>
+:root{
+  --bg:#17151f; --panel:#232030; --line:#3a3550; --gold:#e8b84b;
+  --ink:#e6e1d3; --dim:#8a8578; --ok:#7dc98f; --warn:#e08a5a;
+}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font:14px/1.6 "Microsoft YaHei",sans-serif;margin:0;padding:24px}
+h1{font-size:20px;color:var(--gold);margin:0 0 4px}
+.sub{color:var(--dim);font-size:12px;margin-bottom:20px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+.panel h2{font-size:14px;color:var(--gold);margin:0 0 10px}
+textarea{width:100%;min-height:110px;background:#1c1926;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px;font:13px/1.7 inherit;resize:vertical}
+button{background:var(--gold);color:#1c1926;border:0;border-radius:6px;padding:6px 14px;font:600 13px inherit;cursor:pointer}
+button.ghost{background:transparent;color:var(--gold);border:1px solid var(--gold)}
+button.x{background:transparent;color:var(--warn);border:1px solid var(--warn);padding:2px 8px;font-size:12px}
+button:hover{filter:brightness(1.1)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px}
+.chip{display:inline-block;background:#1c1926;border:1px solid var(--line);border-radius:14px;padding:3px 12px;margin:3px;cursor:pointer;font-size:13px}
+.chip:hover{border-color:var(--gold)}
+.chip.on{background:var(--gold);color:#1c1926;font-weight:600}
+.dim{display:inline-block;border-radius:14px;padding:4px 14px;margin:3px;cursor:pointer;border:1px solid var(--line);font-size:13px}
+.dim.on{color:#1c1926;font-weight:600}
+input{background:#1c1926;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font:13px inherit}
+input.w{width:70px}input.o{flex:1;min-width:260px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{color:var(--gold);text-align:left;border-bottom:1px solid var(--line);padding:6px 8px}
+td{border-bottom:1px solid #2c2839;padding:6px 8px;vertical-align:top}
+td .p{color:var(--dim);font-size:12px}
+.hit{display:inline-block;background:#1c1926;border:1px solid var(--ok);color:var(--ok);border-radius:12px;padding:2px 10px;margin:2px;font-size:12px}
+.miss{display:inline-block;border:1px dashed var(--line);color:var(--dim);border-radius:12px;padding:2px 10px;margin:2px;font-size:12px}
+#toast{position:fixed;bottom:24px;right:24px;background:var(--gold);color:#1c1926;padding:10px 18px;border-radius:8px;font-weight:600;display:none}
+</style>
+</head>
+<body>
+
+<h1>词组标注工具</h1>
+<div class="sub">这个工具做的事：你教它「看到什么词 → 画面里放什么」。流程：粘贴小说 → 机器列出一批候选词 → <b>你来挑选、分类、写一句英文画面描述</b> → 存起来、导出给程序用。随时可改，改错也不影响原网页。</div>
+
+<!-- ① 输入原文 -->
+<div class="panel">
+  <h2>① 粘贴小说片段，提取候选词（提取结果可人工修改）</h2>
+  <textarea id="txt" placeholder="粘贴一段小说文本，点「提取候选词」。也可以直接在②手动输入词组。"></textarea>
+  <div class="row">
+    <button onclick="extract()">提取候选词</button>
+    <button class="ghost" onclick="addSelection()">选中文字加入候选</button>
+    <button class="ghost" onclick="toggleEdit()" id="editBtn">手动编辑候选词</button>
+    <span class="sub" id="stat"></span>
+  </div>
+  <div id="cands" class="row"></div>
+  <div id="editBox" style="display:none;margin-top:10px">
+    <textarea id="candEdit" style="min-height:70px" placeholder="候选词清单，逗号/空格分隔。可自由增删改，点「应用修改」生效"></textarea>
+    <div class="row"><button onclick="applyEdit()">应用修改</button><span class="sub">新加的词会标 ⊕；点「提取候选词」会重新提取并覆盖清单</span></div>
+  </div>
+</div>
+
+<!-- ② 选词归类 -->
+<div class="panel">
+  <h2>② 描述这组词：它管什么 + 画面里放什么</h2>
+  <div class="row"><span class="sub" title="几个意思相近的词算同一组：文中出现其中任何一个，都按这一组处理">这组词（意思相近的写一起，逗号隔开）：</span>
+    <input id="words" style="flex:1;min-width:300px" placeholder="雨夜, 暴雨, 大雨">
+  </div>
+  <div class="row"><span class="sub" title="决定这组词用在画面生成的哪个环节">它管什么（选一个类别）：</span><span id="dims"></span></div>
+  <div class="row">
+    <span class="sub" title="标「很关键」的词组，生成画面时会优先体现">重要程度：</span>
+    <select id="w"><option value="1">1 偶尔出现就行</option><option value="2" selected>2 一般重要</option><option value="3">3 很关键</option></select>
+    <span class="sub" title="限定这组词只在文章某个部分出现才算数，避免文章后面偶然提到就乱加画面">在哪儿出现才算数：</span>
+    <select id="pos"><option value="any">整段都算</option><option value="head">只在开头两句</option><option value="tail">只在结尾</option></select>
+  </div>
+  <div class="row"><span class="sub" title="用中文写画面里有什么就行，工具会自动翻成英文">画面描述（用中文写，自动翻成英文）：</span>
+    <input id="out" class="o" placeholder="下雨，地面湿，霓虹灯光，有水洼">
+  </div>
+  <div class="row"><span class="sub" title="自动翻译的结果，一般不用动；想微调也可以直接在这里改">英文（自动填好，可直接用）：</span>
+    <input id="outEN" class="o" placeholder="（在上面输入中文后自动出现）">
+  </div>
+  <div class="row"><span id="trwarn" style="color:var(--warn);font-size:12px"></span></div>
+  <div class="row"><span class="sub">备注（给自己看的，可不填）：</span>
+    <input id="note" class="o" placeholder="比如：描写下雨的场面">
+  </div>
+  <div class="row">
+    <button onclick="addRule()">保存这组词</button>
+    <span id="derr" style="color:var(--warn);font-size:12px"></span>
+  </div>
+</div>
+
+<!-- ③ 词组条目表 -->
+<div class="panel">
+  <h2>③ 已保存的词组（<span id="cnt">0</span> 组，自动存在这个浏览器里，关掉网页也不丢）</h2>
+  <table><thead><tr><th style="width:90px">管什么</th><th>包含的词</th><th style="width:70px">重要度</th><th style="width:80px">哪儿算数</th><th>英文画面描述</th><th style="width:46px"></th></tr></thead>
+  <tbody id="tbody"></tbody></table>
+  <div class="row"><button class="ghost" onclick="clearAll()">清空全部</button></div>
+</div>
+
+<!-- ④ 效果测试 -->
+<div class="panel">
+  <h2>④ 效果测试（用①的原文试一遍，看看教得准不准）</h2>
+  <div class="row"><button onclick="hitTest()">开始测试</button><span class="sub">绿色 = 这组词会被认出来；灰色虚线 = 认不出。认错了（比如「上海」被当成大海的「海」）就回①删词，或回②改词组。</span></div>
+  <div id="hits" class="row"></div>
+</div>
+
+<!-- ⑤ 导出 -->
+<div class="panel">
+  <h2>⑤ 导出给程序使用</h2>
+  <div class="row">
+    <button onclick="exportJs()">生成条目文件</button>
+    <button class="ghost" onclick="copyOut()">复制内容</button>
+    <button class="ghost" onclick="download()">下载文件</button>
+  </div>
+  <textarea id="export" style="min-height:160px;margin-top:10px" readonly placeholder="点「生成条目文件」后，这里出现程序能读的格式（人不用看懂，交给项目合并即可）"></textarea>
+  <div class="sub" style="margin-top:8px">两种用法：① 从主网页打开本工具时，点「生成条目文件」会自动把词交回主程序，立刻生效；② 单独双击使用时，点「下载文件」拿到 rules.js，并入项目 js/ 文件夹后再运行 node bundle.js。</div>
+</div>
+
+<!-- ⑥ 外部词典 -->
+<div class="panel">
+  <h2>⑥ 外部词典（可选：内置词典翻不出的词，用这里教它）</h2>
+  <div class="row"><span class="sub" id="dictStat"></span></div>
+  <div class="row">
+    <button onclick="document.getElementById('dictFile').click()">导入词库文件</button>
+    <input type="file" id="dictFile" accept=".txt,.js,.json,.csv" style="display:none" onchange="importDictFile(this)">
+    <button class="ghost" onclick="clearUserDict()">清掉已导入的词库</button>
+    <span class="sub" id="dictName"></span>
+  </div>
+  <div class="sub" style="margin-top:8px">
+    支持三种格式（任选其一）：<br>
+    ① 一行一条的文本：中文=英文 或 中文→英文，例如 <b>暴雨→pouring rain</b>（英文里可以带逗号）<br>
+    ② JSON 文件：[["暴雨","pouring rain"], …]<br>
+    ③ 直接编辑本页面旁边的「外部词库.js」（记事本打开、照格式加词、保存后重开工具即生效）
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<!-- 外挂词库：与本页面同文件夹的 外部词库.js，打开时自动加载 -->
+<script src="外部词库.js"></script>
+<script>
+/* ================= 类别定义（name 给界面看，tip 是给用户的白话说明）================= */
+const DIMS = [
+  { id:'genre',     name:'题材类型', tip:'判断这是个什么故事（古装 / 科幻 / 校园…），决定整体画风', color:'#e8b84b' },
+  { id:'character', name:'人物设定', tip:'找出人物是谁、长什么样', color:'#7dc98f' },
+  { id:'plot',      name:'情节结构', tip:'找出故事的起伏：转折、高潮、结尾，决定镜头节奏', color:'#e08a5a' },
+  { id:'narration', name:'叙事风格', tip:'叙述的口吻和快慢，决定画面节奏', color:'#8fb7d9' },
+  { id:'scene',     name:'场景描写', tip:'环境画面元素：雨、巷子、教室…', color:'#d9a0c0' },
+  { id:'dialogue',  name:'对话风格', tip:'人物说话的方式，决定说话时的神态', color:'#b7a6e0' },
+];
+const dimName = id => (DIMS.find(d => d.id === id) || {}).name || id;
+const dimColor = id => (DIMS.find(d => d.id === id) || {}).color || '#888';
+
+/* ================= 状态 ================= */
+let rules = [];
+try { rules = JSON.parse(localStorage.getItem('nfrules_v1') || '[]'); } catch(e) { rules = []; }
+let curDim = 'scene';
+let candList = [];   // 候选词 {w, f, manual}：机器提取为底，人工可增删改
+
+/* ================= ① 候选词提取 ================= */
+// 停用字：只过滤虚词，保留「突然/终于」这类情节信号词
+const STOP = '的了着是在和与及把被就对让从向到于其这那又也都很个们有会要上下中里外前后时地得之过吧吗呢啊呀哦嗯嘛么则便即乃而已';
+function extract() {
+  const text = $('txt').value.trim();
+  if (!text) return toast('先粘贴小说片段');
+  // 按标点切成短段，在段内生成 2~4 字 n-gram
+  const segs = text.split(/[，。！？；：""''「」『』、\s\n—…·]+/).filter(s => s.length > 1);
+  const freq = new Map();
+  for (const seg of segs) {
+    for (let n = 2; n <= 4; n++) {
+      for (let i = 0; i + n <= seg.length; i++) {
+        const w = seg.slice(i, i + n);
+        if (STOP.includes(w[0]) || STOP.includes(w[n - 1])) continue; // 首尾是虚词的丢弃
+        if (/[\d\w]/.test(w) === false && hasRepeat(w)) continue;     // 叠字过滤（匆匆、渐渐保留单放）
+        freq.set(w, (freq.get(w) || 0) + 1);
+      }
+    }
+  }
+  // 排序：频次优先，同频短词优先；只显示 ≥2 次或前 60 个
+  const list = [...freq.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].length - b[0].length)
+    .filter(([w, f]) => f >= 2 || freq.size <= 80)
+    .slice(0, 60)
+    .map(([w, f]) => ({ w, f }));
+  // 人工可再修改：填入候选列表后统一渲染
+  candList = list.map(({ w, f }) => ({ w, f, manual: false }));
+  renderCands();
+}
+function hasRepeat(w) { return w.length > 1 && w[0] === w[1]; }
+
+/* —— 候选词的人工修改（三种方式）—— */
+// 统一渲染候选词：词块可点选加入词组框，右侧 × 从候选中删除
+function renderCands() {
+  const box = $('cands');
+  const sel = $('words').value.split(/[,，、\s]+/).filter(Boolean);
+  box.innerHTML = candList.length ? '' : '<span class="sub">还没有候选词：提取、选中原文加入、或手动编辑</span>';
+  candList.forEach(c => {
+    const chip = document.createElement('span');
+    chip.className = 'chip' + (sel.includes(c.w) ? ' on' : '');
+    chip.textContent = c.w + (c.f > 1 ? ' ×' + c.f : '') + (c.manual ? ' ⊕' : '');
+    chip.title = '点击 = 加入/移出下方词组框；点 × = 从候选列表删除';
+    chip.onclick = () => pickWord(c.w);
+    const x = document.createElement('span');
+    x.textContent = ' ×';
+    x.style.cssText = 'color:var(--warn);font-weight:700;margin-left:4px';
+    x.onclick = e => { e.stopPropagation(); candList = candList.filter(c2 => c2.w !== c.w); renderCands(); };
+    chip.appendChild(x);
+    box.appendChild(chip);
+  });
+  $('stat').textContent = `候选词 ${candList.length} 个（×n = 出现次数，⊕ = 人工加入）`;
+}
+
+// 方式一：在原文里选中一段文字，直接加入候选
+function addSelection() {
+  const ta = $('txt');
+  const sel = ta.value.slice(ta.selectionStart, ta.selectionEnd).trim();
+  if (!sel) return toast('先在①的文本框里用鼠标选中一段文字');
+  const words = sel.split(/[，。！？；：、\s\n]+/).filter(Boolean);
+  let added = 0, skipped = 0;
+  words.forEach(w => {
+    if (w.length > 8) { skipped++; return; }        // 过长的整句不收，防止污染候选
+    if (!candList.some(c => c.w === w)) {
+      candList.push({ w, f: 1, manual: true });
+      added++;
+    }
+  });
+  renderCands();
+  toast(added ? `已加入 ${added} 个词（⊕ 标记）` : '选中的词都已在候选列表中');
+  if (skipped) toast(`${skipped} 个超过 8 字的长句已跳过（可手动编辑加入）`);
+}
+
+// 方式二：整表编辑 —— 候选词全部展开成文本，自由增删改
+function toggleEdit() {
+  const box = $('editBox');
+  if (box.style.display === 'none') {
+    $('candEdit').value = candList.map(c => c.w).join(', ');
+    box.style.display = 'block';
+    $('editBtn').textContent = '收起编辑';
+  } else {
+    box.style.display = 'none';
+    $('editBtn').textContent = '手动编辑候选词';
+  }
+}
+function applyEdit() {
+  const words = $('candEdit').value.split(/[,，、\s\n]+/).filter(Boolean);
+  const oldMap = new Map(candList.map(c => [c.w, c]));
+  candList = [...new Set(words)].map(w => oldMap.get(w) || { w, f: 1, manual: true });
+  renderCands();
+  toast(`候选词已更新：${candList.length} 个`);
+}
+
+function pickWord(w) {
+  const cur = $('words').value.split(/[,，、\s]+/).filter(Boolean);
+  $('words').value = cur.includes(w) ? cur.filter(x => x !== w).join(', ') : [...cur, w].join(', ');
+  renderCands(); // 同步词块选中态
+}
+
+/* ================= 中→英自动翻译 ================= */
+// 离线小词典（与项目 lexicon 词表同源）：中文词 → 英文画面短语
+// 翻不出的词不会悄悄丢掉，会在下方明确提示
+const DICT = [
+  // 场景与环境
+  ['雨夜','rainy night'],['大雨','pouring rain'],['细雨','light drizzle'],['雨','heavy rain, rain streaks'],
+  ['雪','falling snow'],['夜','night time, deep shadows'],['深夜','late night'],['月','moonlight'],
+  ['巷','narrow old alley, peeling walls'],['胡同','old hutong alley'],['巷口','alley entrance'],
+  ['霓虹','neon signs glow'],['灯牌','neon signboards'],['灯光','warm lamp glow'],['台灯','desk lamp light'],
+  ['蜡烛','candlelight'],['城市','modern city street'],['高楼','tall buildings'],['街道','city street'],
+  ['沙漠','desert dunes'],['黄沙','sandstorm haze'],['宫殿','ancient palace, red pillars'],
+  ['庭院','courtyard garden'],['山','mountain peaks'],['悬崖','cliff edge'],['海','ocean waves, wide horizon'],
+  ['海边','seaside'],['森林','dense forest, god rays'],['竹林','bamboo forest'],['星空','starry sky'],
+  ['太空','outer space'],['飞船','spaceship cabin'],['星舰','starship cabin'],
+  ['教室','classroom interior'],['黑板','green blackboard'],['操场','school playground'],
+  ['跑道','running track'],['图书馆','library interior'],['书架','tall bookshelves'],
+  ['天台','school rooftop'],['樱花','cherry blossom petals'],['咖啡','coffee shop interior'],
+  ['办公室','office interior'],['房间','indoor room'],['医院','hospital corridor'],
+  ['车站','train station'],['地铁','subway platform'],['战场','battlefield, banners, smoke'],
+  ['火','blazing fire'],['烟','smoke drifting'],['血','blood stains'],['风','wind blowing'],
+  ['云','clouds'],['日出','sunrise glow'],['夕阳','sunset glow'],['残阳','setting sun'],
+  ['水洼','puddle reflections'],['地面湿','wet ground'],
+  // 人物与外貌
+  ['少年','teenage boy'],['少女','teenage girl'],['男孩','a boy'],['女孩','a girl'],
+  ['男人','a man'],['女人','a woman'],['女子','young woman'],['男子','young man'],
+  ['老人','elderly person'],['将军','a general in armor'],['士兵','soldiers'],['孩子','a child'],
+  ['长发','long hair'],['黑发','black hair'],['白发','white hair'],['白衣','dressed in white'],
+  ['黑衣','dressed in black'],['长袍','flowing robe'],['铁甲','iron armor'],
+  ['伞','holding a black umbrella'],['剑','holding a sword'],['眼泪','tears on face'],
+  ['微笑','smiling'],['手机','looking at smartphone'],
+  // 情绪与光影
+  ['紧张','tense atmosphere, high contrast'],['危险','dangerous mood'],['悲伤','melancholic, desaturated'],
+  ['孤独','lonely, soft shadows'],['寂寞','lonely'],['哭','crying'],
+  ['愤怒','intense, harsh red rim light'],['温柔','soft warm light'],['安静','calm quiet mood'],
+  ['平静','calm'],['神秘','mysterious, heavy fog, eerie'],['恐惧','fearful mood'],
+  ['希望','warm golden hour, hopeful'],['温暖','warm tones'],['冷','cold blue tones'],
+  // 动作与镜头
+  ['跑','running, tracking shot'],['追','chase, tracking shot'],['奔','rushing'],
+  ['走','walking, follow shot'],['站','standing still'],['转身','turning around'],
+  ['回头','looking back'],['看向','gazing toward'],['低头','lowering head'],
+  ['拔剑','drawing sword'],['打斗','fighting, dynamic action'],['飞','flying, crane shot'],
+  ['坠','falling'],['跃','leaping'],
+  // 题材风格
+  ['古装','ancient Chinese period style'],['武侠','wuxia martial arts style'],
+  ['科幻','sci-fi futuristic style'],['校园','school campus style'],
+  ['悬疑','mystery thriller style'],['都市','modern urban style'],
+  ['乡村','rural countryside style'],['战争','war epic style'],['宫廷','imperial court style'],
+];
+
+// 大词典（数万条）下避免每次按键都重排：词典长度没变就复用缓存
+let _keyCache = null, _keyLen = -1;
+function sortedKeys() {
+  const AD = allDict();
+  if (_keyCache === null || _keyLen !== AD.length) {
+    _keyCache = AD.map(d => d.cn).sort((a, b) => b.length - a.length);   // 长词优先
+    _keyLen = AD.length;
+  }
+  return _keyCache;
+}
+
+function translateCN(text) {
+  const parts = String(text || '').split(/[,，、;；\s]+/).filter(Boolean);
+  const keys = sortedKeys();                                             // 外部词优先，内置词兜底
+  const AD = allDict();                                                  // 供查释义用
+  const en = [], miss = [];
+  for (const p of parts) {
+    // 逐字扫描：每个位置找能匹配的最长词典词，一段话里的所有词都能翻出来
+    let i = 0, buf = '';
+    while (i < p.length) {
+      const k = keys.find(key => p.startsWith(key, i));
+      if (k) {
+        if (buf) { pushMiss(buf, miss); buf = ''; }
+        en.push(AD.find(d => d.cn === k).en);
+        i += k.length;
+      } else {
+        buf += p[i++];
+      }
+    }
+    if (buf) pushMiss(buf, miss);
+  }
+  return { en: en.join(', '), miss };
+}
+// 提示翻不出的词：滤掉虚词碎屑，太短的碎片（多为语气的残渣）不打扰用户
+function pushMiss(buf, miss) {
+  const t = buf.replace(/[的了着是在和与及把被就对让从向到于其这那又也都很个们有会要上下中里外前后时地得之过吧吗呢啊呀哦嗯嘛么]/g, '');
+  if (t.length >= 2) miss.push(t);
+}
+
+// 输入中文 → 自动填英文框；翻不出的词明确提示
+function autoTr() {
+  const t = $('out').value.trim();
+  const warn = $('trwarn');
+  if (!t) { $('outEN').value = ''; warn.textContent = ''; return; }
+  const { en, miss } = translateCN(t);
+  $('outEN').value = en;
+  warn.textContent = miss.length
+    ? `这几个词我还不认识，暂时没翻进去：${miss.join('、')} —— 可以换个说法、直接在英文框里补写，或用⑥的外部词典教它`
+    : '';
+}
+
+/* ================= ② 维度选择 ================= */
+function renderDims() {
+  const box = $('dims');
+  box.innerHTML = '';
+  DIMS.forEach(d => {
+    const c = document.createElement('span');
+    c.className = 'dim' + (d.id === curDim ? ' on' : '');
+    c.textContent = d.name;
+    c.title = d.tip;   // 鼠标停上去显示白话说明
+    c.style.borderColor = d.color;
+    if (d.id === curDim) c.style.background = d.color;
+    c.onclick = () => { curDim = d.id; renderDims(); };
+    box.appendChild(c);
+  });
+}
+
+/* ================= ③ 规则增删存取 ================= */
+function addRule() {
+  const words = $('words').value.split(/[,，、\s]+/).filter(Boolean);
+  const out = $('outEN').value.trim() || translateCN($('out').value).en; // 优先用翻译结果
+  const err = $('derr');
+  err.textContent = '';
+  if (!words.length) { err.textContent = '请先填「这组词」：点上面①的候选词，或直接手动输入'; return; }
+  if (!out) { err.textContent = '请先用中文填「画面描述」，例如：下雨，地面湿'; return; }
+  const dup = rules.find(r => r.dim === curDim && r.patterns[0] === words[0]);
+  if (dup) { err.textContent = `同一个类别下已经有用「${dup.patterns[0]}」开头的一组了；想补充相近的词，直接换一个开头词，或删掉旧的重来`; return; }
+  rules.push({
+    id: `${curDim}-${words[0]}`,
+    dim: curDim,
+    patterns: words,
+    weight: +$('w').value,
+    pos: $('pos').value,
+    out: out,
+    note: $('note').value.trim()
+  });
+  save();
+  $('words').value = ''; $('out').value = ''; $('outEN').value = ''; $('note').value = ''; $('trwarn').textContent = '';
+  document.querySelectorAll('#cands .chip.on').forEach(c => c.classList.remove('on'));
+  toast(`已保存：${dimName(curDim)} · ${words.join('/')}`);
+}
+function delRule(id) { rules = rules.filter(r => r.id !== id); save(); }
+function clearAll() {
+  if (!rules.length) return toast('还没有保存过词组');
+  if (confirm('确定清空全部 ' + rules.length + ' 组词吗？清空后要重新教。')) { rules = []; save(); }
+}
+function save() {
+  localStorage.setItem('nfrules_v1', JSON.stringify(rules, null, 2));
+  renderTable();
+}
+function renderTable() {
+  $('cnt').textContent = rules.length;
+  const tb = $('tbody');
+  tb.innerHTML = rules.length ? '' : '<tr><td colspan="6" class="sub">还没有保存过词组。流程：①提取候选词 → 点选词 → ②选类别、写英文画面描述 → 保存。</td></tr>';
+  rules.forEach(r => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><span style="color:${dimColor(r.dim)}" title="${(DIMS.find(d => d.id === r.dim) || {}).tip || ''}">${dimName(r.dim)}</span><div class="p">${r.id}</div></td>
+      <td>${r.patterns.join(' / ')}${r.note ? `<div class="p">${r.note}</div>` : ''}</td>
+      <td>${r.weight === 3 ? '⭐ 很关键' : r.weight === 2 ? '一般' : '偶尔'}</td>
+      <td class="p">${r.pos === 'head' ? '只在开头两句' : r.pos === 'tail' ? '只在结尾' : '整段都算'}</td>
+      <td>${r.out}</td>
+      <td><button class="x" onclick="delRule('${r.id}')">删</button></td>`;
+    tb.appendChild(tr);
+  });
+}
+
+/* ================= ④ 命中测试 ================= */
+function hitTest() {
+  const text = $('txt').value.trim();
+  if (!text) return toast('请先在①粘贴小说原文');
+  if (!rules.length) return toast('还没有保存过词组，先在②保存几组再测');
+  const box = $('hits');
+  box.innerHTML = '';
+  let hitCount = 0;
+  DIMS.forEach(d => {
+    const rs = rules.filter(r => r.dim === d.id);
+    if (!rs.length) return;
+    const label = document.createElement('div');
+    label.style.cssText = 'width:100%;color:' + d.color + ';font-weight:600;margin-top:6px';
+    label.textContent = d.name;
+    box.appendChild(label);
+    rs.forEach(r => {
+      // 命中：任一词组以独立形式出现（简易排除：命中词若是更长已命中词的一部分则跳过）
+      const hitWords = r.patterns.filter(p => text.includes(p));
+      const filtered = hitWords.filter(p => !hitWords.some(q => q !== p && q.includes(p)));
+      const s = document.createElement('span');
+      if (filtered.length) {
+        hitCount++;
+        s.className = 'hit';
+        s.textContent = `${r.id} ← 原文里有「${filtered.join('/')}」` + (r.weight >= 3 ? '（很关键）' : '');
+        s.title = '会往画面里加：' + r.out;
+      } else {
+        s.className = 'miss';
+        s.textContent = r.id + '（这段里没出现，不会用上）';
+      }
+      box.appendChild(s);
+    });
+  });
+  if (!hitCount) box.insertAdjacentHTML('beforeend', '<span class="sub">（这一段里你教的词组一个都没出现 —— 说明这段故事超出了你教过的范围，程序会自动用通用画面代替，不会乱编）</span>');
+}
+
+/* ================= ⑥ 外部词典 ================= */
+// 使用者自己的词：localStorage 持久保存 + 页面旁「外部词库.js」自动并入
+let USER_DICT = [];
+try { USER_DICT = JSON.parse(localStorage.getItem('nfdict_v1') || '[]'); } catch (e) { USER_DICT = []; }
+
+// 合并查询：外部词优先；内置 DICT 是数组格式，统一转成 {cn, en}
+function allDict() {
+  return USER_DICT.concat(DICT.map(d => Array.isArray(d) ? { cn: d[0], en: d[1] } : d));
+}
+
+// 把各种来源的词统一成 {cn, en} 格式
+function normalizeDict(raw) {
+  const out = [];
+  (raw || []).forEach(it => {
+    if (Array.isArray(it) && it.length >= 2) out.push({ cn: String(it[0]).trim(), en: String(it[1]).trim() });
+    else if (it && it.cn && it.en) out.push({ cn: String(it.cn).trim(), en: String(it.en).trim() });
+  });
+  return out.filter(d => d.cn && d.en);
+}
+// 合并去重：后面的（外部）覆盖前面的同名中文词
+function mergeDict(base, extra) {
+  const map = new Map(base.map(d => [d.cn, d.en]));
+  extra.forEach(d => { if (d.en) map.set(d.cn, d.en); });
+  return [...map].map(([cn, en]) => ({ cn, en }));
+}
+function saveUserDict() { localStorage.setItem('nfdict_v1', JSON.stringify(USER_DICT)); updateDictStat(); }
+
+// 启动时：并入页面旁的外部词库.js
+if (Array.isArray(window.EXTRA_DICT)) {
+  const fromFile = normalizeDict(window.EXTRA_DICT);
+  USER_DICT = mergeDict(USER_DICT, fromFile);
+  // 大词库（通用词典全量）不写入浏览器存储（有 5MB 配额上限），每次直接从文件加载
+  if (fromFile.length <= 3000) localStorage.setItem('nfdict_v1', JSON.stringify(USER_DICT));
+  $('dictName').textContent = `已自动加载外部词库.js（${fromFile.length} 条）`;
+}
+
+// 解析导入文件：JSON / 行式（中文=英文 或 中文→英文，英文可带逗号）/ js 词库
+function parseDictText(text) {
+  text = String(text || '');
+  const results = [];
+  // 尝试 JSON：合法就直接用，不再走后面的兜底
+  const t = text.trim();
+  if (/^[\[{]/.test(t)) {
+    try {
+      const j = JSON.parse(t);
+      const norm = normalizeDict(Array.isArray(j) ? j : (j.entries || []));
+      if (norm.length) return norm;
+    } catch (e) { /* 不是合法 JSON，试下一种 */ }
+  }
+  // 尝试 js 词库（去掉注释后抓 ['中文','english'] 成对结构）
+  const noComment = text.replace(/^\s*\/\/.*$/mg, '');
+  const pairs = [...noComment.matchAll(/['"]([^'"\n,]{1,12})['"]\s*[:,]\s*['"]([^'"\n]+)['"]/g)]
+    .map(m => ({ cn: m[1].trim(), en: m[2].trim() }))
+    .filter(d => d.cn && d.en && d.cn !== 'cn' && d.cn !== 'en');
+  if (pairs.length) results.push(pairs);
+  // 尝试行式
+  const lines = [];
+  text.split(/\r?\n/).forEach(line => {
+    let idx = -1, sepLen = 1;
+    for (const sep of ['→', '=>', '=', '\t']) {
+      const k = line.indexOf(sep);
+      if (k > 0) { idx = k; sepLen = sep.length; break; }
+    }
+    if (idx < 0) { const c = line.indexOf(','); if (c > 0) { idx = c; } }
+    if (idx > 0) {
+      const cn = line.slice(0, idx).trim(), en = line.slice(idx + sepLen).trim();
+      if (cn && en && /[\u4e00-\u9fa5]/.test(cn)) lines.push({ cn, en });
+    }
+  });
+  if (lines.length) results.push(lines);
+  // 取解析出条数最多的一种
+  results.sort((a, b) => b.length - a.length);
+  return results[0] || [];
+}
+
+function importDictFile(input) {
+  const f = input.files && input.files[0];
+  if (!f) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const entries = parseDictText(reader.result);
+    if (!entries.length) return toast('没解析出词条 —— 请对照⑥面板里的三种格式检查文件');
+    USER_DICT = mergeDict(USER_DICT, entries);
+    saveUserDict();
+    $('dictName').textContent = `刚导入：${f.name}（${entries.length} 条）`;
+    toast(`已并入 ${entries.length} 条词，存在本机浏览器里`);
+    input.value = ''; // 允许重复导入同一个文件
+  };
+  reader.readAsText(f, 'utf-8');
+}
+function clearUserDict() {
+  if (!USER_DICT.length) return toast('没有已导入的词');
+  if (confirm('清掉全部 ' + USER_DICT.length + ' 条外部词？（内置词典不受影响，外部词库.js 重开工具会再加载）')) {
+    USER_DICT = [];
+    saveUserDict();
+    $('dictName').textContent = '';
+    toast('已清空外部词');
+  }
+}
+function updateDictStat() {
+  $('dictStat').textContent = `内置词典 ${DICT.length} 条 + 你导入的 ${USER_DICT.length} 条（翻译时你导入的优先）`;
+}
+
+/* ================= ⑤ 导出 ================= */
+function exportJs() {
+  if (!rules.length) return toast('还没有保存过词组，先在②保存几组');
+  const lines = rules.map(r =>
+    `  { id: ${JSON.stringify(r.id)}, dim: ${JSON.stringify(r.dim)}, patterns: ${JSON.stringify(r.patterns)}, weight: ${r.weight}, pos: ${JSON.stringify(r.pos)}, out: ${JSON.stringify(r.out)}${r.note ? ', note: ' + JSON.stringify(r.note) : ''} }`
+  ).join(',\n');
+  $('export').value =
+    `// ===== 由词组标注工具导出 ${new Date().toLocaleDateString()} · 共 ${rules.length} 条 =====\n` +
+    `// 使用说明：这是「词组标注工具」导出的教学数据。在主网页里用本工具时会自动生效；\n` +
+    `// 独立使用时，把下面整段并入项目的 js/rules.js，再运行 node bundle.js 即可。\n` +
+    `export const RULES = [\n${lines}\n];\n`;
+  toast('已生成，可复制或下载');
+  // 嵌在主网页里时：自动把教好的词交回主程序（不用手动并文件）
+  if (window.parent !== window) {
+    try {
+      window.parent.postMessage({ type: 'nf-taught-rules', rules }, '*');
+      toast('已交给主程序，本地规则模式即刻生效');
+    } catch (e) { /* 独立打开时没有主程序，忽略 */ }
+  }
+}
+function copyOut() {
+  if (!$('export').value) exportJs();
+  $('export').select();
+  document.execCommand('copy');
+  toast('已复制到剪贴板');
+}
+function download() {
+  if (!$('export').value) exportJs();
+  const blob = new Blob([$('export').value], { type: 'text/javascript' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'rules.js';
+  a.click();
+  URL.revokeObjectURL(a.href);
+  toast('已下载 rules.js');
+}
+
+/* ================= 工具 ================= */
+function $(id) { return document.getElementById(id); }
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.style.display = 'block';
+  clearTimeout(t._h);
+  t._h = setTimeout(() => t.style.display = 'none', 2200);
+}
+
+renderDims();
+renderTable();
+updateDictStat();
+$('out').addEventListener('input', autoTr);   // 边打中文边翻
+</script>
+</body>
+</html>

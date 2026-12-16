@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<!--
+  ============================================================
+  NovelFlow · AIGC 小说影视化流水线工作台
+  ============================================================
+  【第 1 课】只写 HTML 骨架 —— 决定"页面上有什么东西"
+
+  ── 项目结构（第 5 课已拆分为 ES 模块）────────────────
+  index.html    骨架（本文件）
+  style.css     皮肤
+  js/
+    ├─ lexicon.js  词典库 = 本项目的"AI 大脑"，最常改
+    ├─ engine.js   算法层：切句 / 匹配 / 6 个工位（纯逻辑）
+    ├─ ui.js       界面层：渲染卡片、提示词工坊
+    └─ main.js     入口：事件绑定、串联流水线、导出
+  server.js     本地预览服务器（node server.js）
+  ──────────────────────────────────────────────────
+
+  术语：
+  - DOCTYPE：告诉浏览器"我是 HTML5 文件"
+  - <head>：页面的"身份证"（标题、编码、样式引用），用户看不见
+  - <body>：页面的"身体"，用户看得见的一切都在这里
+  - <div>：一个通用盒子，用来分区
+  - class="xxx"：给盒子起个类名，之后 CSS 靠它来美化、JS 靠它来操作
+  - id="xxx"：身份证号，全页面唯一，JS 靠它精确抓取
+  - data-* ：自定义属性，用来存一点小数据（比如工位编号）
+  ============================================================
+-->
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <!-- viewport：让网页在手机上也能正常显示（响应式的前提） -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NovelFlow · 小说影视化流水线</title>
+
+  <!-- 样式已拆分到 style.css（第 2 课的 CSS 知识点注释见该文件顶部） -->
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <!-- ========== 顶部导航条 ========== -->
+  <header class="topbar">
+    <div class="logo">
+      <span class="logo-icon">🎬</span>
+      <span class="logo-text">NovelFlow</span>
+    </div>
+    <div class="topbar-sub">AIGC 小说影视化流水线工作台</div>
+    <span class="mode-badge" id="modeBadge" title="正在检测…">⏳ 检测中</span>
+    <button class="btn-ghost" id="btnApi">API 设置</button>
+    <button class="btn-ghost" id="btnHelp">使用说明</button>
+    <button class="btn-ghost" id="btnAnnotate">词组标注</button>
+  </header>
+
+  <!-- ========== 主体：左右两栏 ========== -->
+  <main class="layout">
+
+    <!-- ---------- 左栏：输入区 ---------- -->
+    <section class="panel panel-input">
+
+      <h2 class="panel-title">① 投喂原料</h2>
+
+      <!-- 美术基调选择：这决定了后面所有画面的风格 -->
+      <div class="field">
+        <label class="field-label">美术基调（决定整体画风）</label>
+        <div class="chip-group" id="styleGroup">
+          <!-- data-value 里存着这个值实际代表的英文提示词片段 -->
+          <button class="chip is-active" data-value="cinematic realistic, film grain, 35mm">电影写实</button>
+          <button class="chip" data-value="cyberpunk neon, rain, blade runner style">赛博朋克</button>
+          <button class="chip" data-value="ink wash painting, chinese ancient, misty">水墨古风</button>
+          <button class="chip" data-value="anime style, cel shading, studio ghibli">日系动画</button>
+          <button class="chip" data-value="oil painting, warm light, classical">古典油画</button>
+        </div>
+      </div>
+
+      <!-- 模板市场（第 7 课新增）：一键切换整套提示词策略 -->
+      <div class="field">
+        <label class="field-label">模板市场（整套提示词策略）</label>
+        <div class="chip-group" id="tplGroup">
+          <button class="chip is-active" data-tpl="">不使用</button>
+          <button class="chip" data-tpl="trailer">电影预告片</button>
+          <button class="chip" data-tpl="shorts">短视频</button>
+          <button class="chip" data-tpl="guofeng">国风 MV</button>
+          <button class="chip" data-tpl="doc">纪录片</button>
+        </div>
+      </div>
+
+      <!-- 小说原文输入 -->
+      <div class="field">
+        <label class="field-label" for="novelInput">小说片段</label>
+        <textarea id="novelInput" class="textarea" rows="10"
+          placeholder="把你的小说片段粘贴到这里……&#10;&#10;【批量模式】用单独一行的 --- 分隔多段小说，会依次跑完整条流水线。&#10;&#10;例如：&#10;雨夜，林晚撑着黑伞站在旧巷口。远处霓虹在水洼里碎成一片。她等的人迟迟没来，手机屏幕亮了又灭。"></textarea>
+      </div>
+
+      <!-- 快捷示例：点一下自动填入，方便测试 -->
+      <div class="field">
+        <label class="field-label">没素材？用示例</label>
+        <div class="chip-group" id="demoGroup">
+          <button class="chip" data-demo="rain">雨夜等待</button>
+          <button class="chip" data-demo="battle">沙场对决</button>
+          <button class="chip" data-demo="scifi">星际航行</button>
+        </div>
+      </div>
+
+      <!-- 一键运行整条流水线 -->
+      <button class="btn-primary" id="btnRun">▶ 运行流水线</button>
+
+      <!-- 流水线进度可视化：8 个工位 -->
+      <div class="pipeline" id="pipeline">
+        <div class="stage" data-stage="1"><span class="stage-dot">1</span><span class="stage-name">文本拆解</span></div>
+        <div class="stage" data-stage="2"><span class="stage-dot">2</span><span class="stage-name">美术基调</span></div>
+        <div class="stage" data-stage="3"><span class="stage-dot">3</span><span class="stage-name">世界观设定</span></div>
+        <div class="stage" data-stage="4"><span class="stage-dot">4</span><span class="stage-name">角色设定</span></div>
+        <div class="stage" data-stage="5"><span class="stage-dot">5</span><span class="stage-name">剧本与对白</span></div>
+        <div class="stage" data-stage="6"><span class="stage-dot">6</span><span class="stage-name">分镜脚本</span></div>
+        <div class="stage" data-stage="7"><span class="stage-dot">7</span><span class="stage-name">文生图</span></div>
+        <div class="stage" data-stage="8"><span class="stage-dot">8</span><span class="stage-name">图生视频</span></div>
+      </div>
+
+      <!-- ========== 历史记录（第 6 课新增） ==========
+           数据存在浏览器的 localStorage 里，关掉浏览器也不会丢 -->
+      <div class="hist-field">
+        <label class="field-label">历史记录（存在本机浏览器）</label>
+        <div class="hist-list" id="histList"></div>
+        <button class="btn-ghost" id="btnClearHist">清空历史</button>
+      </div>
+
+    </section>
+
+    <!-- ---------- 右栏：输出区 ---------- -->
+    <section class="panel panel-output">
+
+      <h2 class="panel-title">② 产出结果</h2>
+
+      <!-- 空状态提示：还没运行时显示 -->
+      <div class="empty-state" id="emptyState">
+        <div class="empty-icon">🎞️</div>
+        <p>左侧粘贴小说，点「运行流水线」开始</p>
+      </div>
+
+      <!-- 结果容器：JS 会往这里动态插入卡片 -->
+      <div class="result-list" id="resultList"></div>
+
+      <!-- ========== 提示词工坊（第 4 课新增） ==========
+           作用：工位⑤⑥生成的英文提示词可以在这里手动微调。
+           术语：textarea = 多行文本输入框；selectionStart = 光标位置 -->
+      <section class="workshop" id="workshop" hidden>
+        <div class="ws-head">
+          <span class="ws-title">🔧 提示词工坊</span>
+          <span class="ws-tip">改完记得导出 —— 导出的是你编辑后的版本</span>
+        </div>
+
+        <!-- 6 个一键插入按钮：点谁就把对应的英文片段插到光标处 -->
+        <div class="ws-tools" id="wsTools">
+          <span class="ws-tools-label">一键插入 →</span>
+          <button class="chip" data-insert="a young woman, detailed face, expressive eyes">主体</button>
+          <button class="chip" data-insert="medium shot">景别</button>
+          <button class="chip" data-insert="narrow old alley at night, volumetric fog">环境</button>
+          <button class="chip" data-insert="cinematic lighting, rim light, soft shadows">光影</button>
+          <button class="chip" data-insert="masterpiece, best quality, ultra detailed, film grain, 35mm">画质</button>
+          <button class="chip" data-insert="no watermark, no text, no deformed hands, low quality">负向</button>
+        </div>
+
+        <!-- 可编辑的提示词列表，由 JS 动态生成 -->
+        <div class="ws-list" id="wsList"></div>
+      </section>
+
+      <!-- 底部导出栏 -->
+      <div class="export-bar" id="exportBar" hidden>
+        <button class="btn-ghost" id="btnCopyAll">📋 复制全部提示词</button>
+        <button class="btn-ghost" id="btnExportMd">⬇ 导出 Markdown</button>
+        <button class="btn-ghost" id="btnExportJson">⬇ 导出 JSON</button>
+      </div>
+
+    </section>
+
+  </main>
+
+  <!-- ========== 说明弹窗（默认隐藏） ========== -->
+  <div class="modal" id="helpModal" hidden>
+    <div class="modal-box">
+      <h3>使用说明</h3>
+      <ol>
+        <li>选<b>美术基调</b>（画风）和<b>模板</b>（整套提示词策略）</li>
+        <li>粘贴<b>小说片段</b>，或点一个示例素材</li>
+        <li><b>批量模式</b>：用单独一行的 --- 分隔多段，一次全跑完</li>
+        <li>点<b>运行流水线</b>，6 个工位依次亮起</li>
+        <li>右侧卡片可<b>单独复制</b>，也可整体导出</li>
+        <li>底部<b>提示词工坊</b>可手动微调英文提示词，导出会带走你的修改</li>
+        <li>左侧<b>历史记录</b>存在本机浏览器里，下次打开还在</li>
+      </ol>
+      <div style="margin:12px 0;padding:10px;border:1px solid var(--gold-dk);border-radius:6px">
+        <b>访问码</b>（用别人托管的网页时填，自己本机用不用填）：<br>
+        <input id="accessCode" type="text" placeholder="输入服务提供方给你的访问码" style="width:100%;margin:6px 0;padding:6px;background:#17161a;color:var(--text);border:1px solid var(--gold-dk);border-radius:4px">
+        <button class="btn-primary" id="btnSaveCode" style="margin:0">保存并连接</button>
+        <span id="codeMsg" style="font-size:12px;color:var(--gold-lt);margin-left:8px"></span>
+        <div class="sub" style="margin-top:6px">访问码只存在这台电脑的浏览器里，不会写进网页代码。</div>
+      </div>
+      <button class="btn-primary" id="btnCloseHelp">知道了</button>
+    </div>
+  </div>
+
+  <!-- ========== 用户自带 API 设置弹窗（长期方案） ========== -->
+  <div class="modal" id="apiModal" hidden>
+    <div class="modal-box">
+      <h3>API 设置 · 使用你自己的 AI</h3>
+      <div class="modal-sub">长期推荐：填自己的 API，费用由你自己的账户承担，不消耗网页提供方的额度。设置后优先于访问码模式。</div>
+
+      <label style="display:block;margin-top:10px">接口地址 Base URL</label>
+      <input id="apiBaseUrl" type="text" placeholder="例如：https://open.bigmodel.cn/api/paas/v4" style="width:100%;margin:4px 0;padding:7px;background:#17161a;color:var(--text);border:1px solid var(--gold-dk);border-radius:4px">
+
+      <label style="display:block;margin-top:8px">模型名 Model</label>
+      <input id="apiModel" type="text" placeholder="例如：glm-4-flash" style="width:100%;margin:4px 0;padding:7px;background:#17161a;color:var(--text);border:1px solid var(--gold-dk);border-radius:4px">
+
+      <label style="display:block;margin-top:8px">API Key</label>
+      <input id="apiKey" type="password" placeholder="只保存在当前浏览器标签页" autocomplete="off" style="width:100%;margin:4px 0;padding:7px;background:#17161a;color:var(--text);border:1px solid var(--gold-dk);border-radius:4px">
+
+      <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn-primary" id="btnSaveApi" style="margin:0">保存并启用</button>
+        <button class="btn-ghost" id="btnTestApi" style="margin:0">测试连接</button>
+        <button class="btn-ghost" id="btnClearApi" style="margin:0">清除自带 API</button>
+        <button class="btn-ghost" id="btnCloseApi" style="margin:0">关闭</button>
+      </div>
+
+      <div id="apiMsg" style="font-size:12px;color:var(--gold-lt);margin-top:8px;min-height:18px"></div>
+      <div class="sub" style="margin-top:6px">
+        支持 OpenAI 兼容接口；接口地址不要写到 <code>/chat/completions</code>，程序会自动补。
+        Key 不写进代码、不上传服务器，只存在当前标签页，关闭标签页后需要重新填写。
+        如果浏览器直连被 CORS 拦截，程序会自动尝试通过当前服务器代理（需部署新版 <code>server.js</code>）；服务器只在本次请求中使用你的 Key，不保存。
+      </div>
+    </div>
+  </div>
+
+  <!-- ========== 词组标注弹窗（内嵌独立工具页） ========== -->
+  <div class="modal" id="annotateModal" hidden>
+    <div class="modal-box modal-box-wide">
+      <h3>词组标注 · 教程序认识新词</h3>
+      <div class="modal-sub">圈词、归类、保存，然后点「生成条目文件」—— 教好的词自动交回主程序，本地规则模式即刻生效<span id="taughtStatus"></span></div>
+      <iframe id="annotateFrame" src="词组标注工具.html" title="词组标注工具"></iframe>
+      <button class="btn-primary" id="btnCloseAnnotate">收起</button>
+    </div>
+  </div>
+
+<!-- 逻辑已拆分为 ES 模块（js/ 目录），入口 js/main.js
+     ⚠️ ES Module 受浏览器 CORS 限制，必须用本地服务器打开：node server.js -->
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

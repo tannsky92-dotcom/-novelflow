@@ -1,0 +1,409 @@
+    /* ---------- 1. 配色变量：黑金奢华电影感 ---------- */
+    :root {
+      --bg:        #0a0a0c;   /* 主黑：页面底色 */
+      --panel:     #131316;   /* 次黑：面板底色 */
+      --panel-2:   #1b1b1f;   /* 卡片底色 */
+      --line:      rgba(212,175,55,0.18);  /* 金色细线，用于分隔 */
+      --gold:      #d4af37;   /* 主金 */
+      --gold-lt:   #f7e7a3;   /* 亮金：高光、渐变一端 */
+      --gold-dk:   #8a6d1f;   /* 暗金：渐变另一端 */
+      --text:      #e8e6e3;   /* 主文字：米白，比纯白柔和 */
+      --text-dim:  #8a8578;   /* 次要文字 */
+      --shadow:    0 8px 24px rgba(0,0,0,.6);
+    }
+
+    /* ---------- 2. 全局重置：清掉浏览器默认样式 ---------- */
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    /* box-sizing:border-box —— 让 padding 不会把盒子撑大，布局不崩的关键一行 */
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+      min-height: 100vh;
+      /* 顶部一道极淡的金色光晕，营造"舞台聚光"氛围 */
+      background-image: radial-gradient(ellipse 80% 50% at 50% -10%, rgba(212,175,55,.10), transparent);
+    }
+
+    /* 滚动条也做成金色 */
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: var(--bg); }
+    ::-webkit-scrollbar-thumb { background: var(--gold-dk); border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--gold); }
+
+    /* ---------- 3. 顶部栏 ---------- */
+    .topbar {
+      display: flex; align-items: center; gap: 14px;
+      padding: 16px 28px;
+      border-bottom: 1px solid var(--line);
+      background: rgba(19,19,22,.8);
+      /* backdrop-filter：毛玻璃效果 */
+      backdrop-filter: blur(10px);
+      position: sticky; top: 0; z-index: 10;
+    }
+    .logo { display: flex; align-items: center; gap: 8px; }
+    .logo-icon { font-size: 22px; }
+    .logo-text {
+      font-size: 20px; font-weight: 700; letter-spacing: 1px;
+      /* 金色渐变文字：先把背景裁成文字形状 */
+      background: linear-gradient(135deg, var(--gold-lt), var(--gold), var(--gold-dk));
+      -webkit-background-clip: text; background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .topbar-sub { color: var(--text-dim); font-size: 13px; margin-right: auto; }
+
+    /* AI 模式徽章（第 5 课新增） */
+    .mode-badge {
+      font-size: 12px; padding: 5px 10px;
+      border: 1px solid var(--line); border-radius: 3px;
+      color: var(--text-dim); background: rgba(255,255,255,.03);
+      white-space: nowrap;
+    }
+    .mode-badge.is-ai {
+      color: #7ee2a8; border-color: rgba(126,226,168,.4);
+      background: rgba(126,226,168,.08);
+    }
+    /* 卡片上标注"这一步是 AI 算的" */
+    .tag-ai {
+      color: #7ee2a8; border-color: rgba(126,226,168,.35);
+      background: rgba(126,226,168,.08);
+    }
+    /* 失败原因：必须让用户看见，不能悄悄降级 */
+    .tag-warn {
+      color: #ffb26b; border-color: rgba(255,178,107,.4);
+      background: rgba(255,178,107,.1);
+    }
+
+    /* ---------- 4. 布局：左固定 380px + 右自适应 ---------- */
+    .layout {
+      display: flex; gap: 20px; align-items: flex-start;
+      padding: 24px 28px;
+      max-width: 1600px; margin: 0 auto;
+    }
+    .panel-input  { flex: 0 0 380px; }   /* 固定 */
+    .panel-output { flex: 1; min-width: 0; } /* 自适应；min-width:0 防止内容撑破 */
+
+    /* ---------- 5. 面板 ---------- */
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 20px;
+      box-shadow: var(--shadow);
+    }
+    .panel-input { position: sticky; top: 84px; } /* 左栏吸顶，滚动时保持可见 */
+    .panel-title {
+      font-size: 15px; font-weight: 600; color: var(--gold);
+      margin-bottom: 16px; padding-bottom: 10px;
+      border-bottom: 1px solid var(--line);
+      letter-spacing: .5px;
+    }
+
+    /* ---------- 6. 表单区 ---------- */
+    .field { margin-bottom: 16px; }
+    .field-label {
+      display: block; font-size: 12px; color: var(--text-dim);
+      margin-bottom: 8px; letter-spacing: .5px;
+    }
+    .textarea {
+      width: 100%; padding: 12px;
+      background: var(--bg); color: var(--text);
+      border: 1px solid var(--line); border-radius: 3px;
+      font-size: 13px; line-height: 1.7; resize: vertical;
+      font-family: inherit;
+      transition: border-color .2s, box-shadow .2s;
+    }
+    /* :focus —— 光标点进去时的状态，给个金色提示 */
+    .textarea:focus {
+      outline: none;
+      border-color: var(--gold);
+      box-shadow: 0 0 0 3px rgba(212,175,55,.12);
+    }
+
+    /* ---------- 7. .chip 直角矩形按钮 + 选中放大动画（本课重点） ---------- */
+    .chip-group { display: flex; flex-wrap: wrap; gap: 8px; }
+    .chip {
+      padding: 8px 14px;
+      background: var(--panel-2);
+      color: var(--text-dim);
+      border: 1px solid var(--line);
+      border-radius: 3px;              /* ≤3px = 直角矩形感 */
+      font-size: 13px; cursor: pointer;
+      font-family: inherit;
+      transition: all .25s cubic-bezier(.34,1.56,.64,1); /* 弹性曲线，放大时有"回弹"手感 */
+    }
+    .chip:hover {
+      color: var(--gold-lt);
+      border-color: rgba(212,175,55,.45);
+      transform: translateY(-1px);
+    }
+    /* 选中态：放大 + 金边 + 金色光晕 */
+    .chip.is-active {
+      background: linear-gradient(135deg, rgba(247,231,163,.16), rgba(212,175,55,.10));
+      color: var(--gold-lt);
+      border-color: var(--gold);
+      transform: scale(1.06);
+      box-shadow: 0 0 12px rgba(212,175,55,.28), inset 0 0 12px rgba(212,175,55,.08);
+      font-weight: 600;
+    }
+    /* 关键帧：选中瞬间"弹"一下 */
+    @keyframes chipPop {
+      0%   { transform: scale(1); }
+      55%  { transform: scale(1.14); }
+      100% { transform: scale(1.06); }
+    }
+    .chip.is-active { animation: chipPop .32s cubic-bezier(.34,1.56,.64,1); }
+
+    /* ---------- 8. 主按钮 ---------- */
+    .btn-primary {
+      width: 100%; padding: 13px;
+      background: linear-gradient(135deg, var(--gold-lt), var(--gold) 45%, var(--gold-dk));
+      color: #1a1206; font-weight: 700; font-size: 14px; letter-spacing: 1px;
+      border: none; border-radius: 3px; cursor: pointer;
+      font-family: inherit;
+      transition: transform .2s, box-shadow .2s, filter .2s;
+    }
+    .btn-primary:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 20px rgba(212,175,55,.35);
+      filter: brightness(1.08);
+    }
+    .btn-primary:active { transform: translateY(0); }
+
+    .btn-ghost {
+      padding: 8px 14px;
+      background: transparent; color: var(--gold);
+      border: 1px solid var(--line); border-radius: 3px;
+      font-size: 12px; cursor: pointer; font-family: inherit;
+      transition: all .2s;
+    }
+    .btn-ghost:hover {
+      border-color: var(--gold);
+      background: rgba(212,175,55,.08);
+    }
+
+    /* ---------- 9. 流水线工位 ---------- */
+    .pipeline {
+      display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px;
+      margin-top: 18px; padding-top: 18px;
+      border-top: 1px solid var(--line);
+    }
+    .stage {
+      display: flex; align-items: center; gap: 8px;
+      padding: 9px 10px;
+      background: var(--panel-2);
+      border: 1px solid transparent; border-radius: 3px;
+      font-size: 12px; color: var(--text-dim);
+      transition: all .3s;
+    }
+    .stage-dot {
+      width: 20px; height: 20px; flex: 0 0 20px;
+      display: grid; place-items: center;
+      border-radius: 50%; background: #2a2a2e;
+      font-size: 11px; font-weight: 700;
+      transition: all .3s;
+    }
+    /* 运行中：金色呼吸脉冲 */
+    @keyframes pulse {
+      0%,100% { box-shadow: 0 0 0 0 rgba(212,175,55,.5); }
+      50%     { box-shadow: 0 0 0 6px rgba(212,175,55,0); }
+    }
+    .stage.is-running {
+      color: var(--gold-lt);
+      border-color: rgba(212,175,55,.5);
+      background: rgba(212,175,55,.06);
+    }
+    .stage.is-running .stage-dot { background: var(--gold); color: #1a1206; animation: pulse 1s infinite; }
+    /* 已完成：金边常亮 */
+    .stage.is-done { color: var(--text); border-color: rgba(212,175,55,.3); }
+    .stage.is-done .stage-dot { background: var(--gold-dk); color: var(--gold-lt); }
+
+    /* ---------- 10. 空状态 & 结果卡片 ---------- */
+    .empty-state {
+      text-align: center; padding: 80px 20px; color: var(--text-dim);
+    }
+    .empty-icon { font-size: 52px; margin-bottom: 14px; opacity: .5; }
+    .empty-state p { font-size: 13px; }
+
+    .result-list { display: flex; flex-direction: column; gap: 14px; }
+    .card {
+      background: var(--panel-2);
+      border: 1px solid var(--line);
+      border-left: 3px solid var(--gold);  /* 左侧金色竖条，卡片辨识度 */
+      border-radius: 4px; padding: 16px;
+      /* 入场动画：卡片一张张滑进来 */
+      animation: cardIn .4s ease both;
+    }
+    @keyframes cardIn {
+      from { opacity: 0; transform: translateY(12px); }
+      to   { opacity: 1; transform: none; }
+    }
+    .card-head {
+      display: flex; align-items: center; gap: 10px; margin-bottom: 12px;
+    }
+    .card-title { font-size: 14px; font-weight: 600; color: var(--gold-lt); margin-right: auto; }
+    .card-index {
+      font-size: 11px; color: #1a1206; background: var(--gold);
+      padding: 2px 7px; border-radius: 2px; font-weight: 700;
+    }
+    .card-body { font-size: 13px; line-height: 1.8; color: var(--text); }
+    .card-body b { color: var(--gold-lt); font-weight: 600; }
+    .tag {
+      display: inline-block; font-size: 11px; color: var(--gold);
+      border: 1px solid var(--line); border-radius: 2px;
+      padding: 2px 8px; margin: 0 6px 6px 0;
+      background: rgba(212,175,55,.06);
+    }
+    /* 提示词代码块：等宽字体，方便看清英文提示词 */
+    .prompt-box {
+      margin-top: 8px; padding: 12px;
+      background: #0d0d10; border: 1px dashed rgba(212,175,55,.3);
+      border-radius: 3px;
+      font-family: "Consolas", "Courier New", monospace;
+      font-size: 12px; line-height: 1.7; color: #cfc9b8;
+      white-space: pre-wrap; word-break: break-word;
+    }
+    .btn-copy {
+      padding: 4px 10px; font-size: 11px;
+      background: transparent; color: var(--gold);
+      border: 1px solid var(--line); border-radius: 2px; cursor: pointer;
+      font-family: inherit; transition: all .2s;
+    }
+    .btn-copy:hover { background: rgba(212,175,55,.12); border-color: var(--gold); }
+    /* 单步重跑按钮：颜色略亮，和"复制"区分开 */
+    .btn-rerun { color: var(--gold-lt); border-color: rgba(212,175,55,.3); }
+    .btn-rerun:hover { background: rgba(212,175,55,.18); }
+
+    /* ---------- 10.5 提示词工坊（第 4 课新增） ---------- */
+    .workshop {
+      margin-top: 20px; padding: 18px;
+      background: linear-gradient(180deg, rgba(212,175,55,.05), transparent);
+      border: 1px solid var(--gold-dk); border-radius: 5px;
+    }
+    .ws-head {
+      display: flex; align-items: baseline; gap: 12px;
+      flex-wrap: wrap; margin-bottom: 14px;
+      padding-bottom: 10px; border-bottom: 1px solid var(--line);
+    }
+    .ws-title { font-size: 14px; font-weight: 600; color: var(--gold); }
+    .ws-tip   { font-size: 11px; color: var(--text-dim); }
+
+    .ws-tools {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+      margin-bottom: 14px;
+    }
+    .ws-tools-label { font-size: 12px; color: var(--text-dim); }
+    /* 工坊里的 chip 更小一号 */
+    .ws-tools .chip { padding: 5px 10px; font-size: 12px; }
+
+    .ws-list { display: flex; flex-direction: column; gap: 12px; }
+    .ws-item {
+      background: var(--panel-2);
+      border: 1px solid var(--line); border-radius: 4px; padding: 12px;
+    }
+    .ws-item-head {
+      display: flex; align-items: center; gap: 8px; margin-bottom: 8px;
+    }
+    .ws-badge {
+      font-size: 11px; font-weight: 700; color: #1a1206;
+      background: var(--gold-dk); padding: 2px 8px; border-radius: 2px;
+      margin-right: auto;
+    }
+    .ws-cn { font-size: 12px; color: var(--text-dim); margin-bottom: 8px; line-height: 1.6; }
+    /* 可编辑框：亮一点的背景 + 金色左边框，暗示"这里能改" */
+    .ws-ta {
+      width: 100%; padding: 10px;
+      background: #0d0d10; color: #cfc9b8;
+      border: 1px solid var(--line); border-left: 2px solid var(--gold);
+      border-radius: 3px;
+      font-family: "Consolas", "Courier New", monospace;
+      font-size: 12px; line-height: 1.7; resize: vertical;
+      transition: border-color .2s, box-shadow .2s;
+    }
+    .ws-ta:focus {
+      outline: none; border-color: var(--gold);
+      box-shadow: 0 0 0 3px rgba(212,175,55,.12);
+    }
+
+    /* ---------- 11. 导出栏 ---------- */
+    .export-bar {
+      display: flex; flex-wrap: wrap; gap: 10px;
+      margin-top: 18px; padding-top: 16px;
+      border-top: 1px solid var(--line);
+    }
+
+    /* ---------- 11.5 历史记录（第 6 课新增） ---------- */
+    .hist-field {
+      margin-top: 18px; padding-top: 18px;
+      border-top: 1px solid var(--line);
+    }
+    .hist-list {
+      display: flex; flex-direction: column; gap: 8px;
+      max-height: 240px; overflow-y: auto; margin-bottom: 10px;
+    }
+    .hist-empty {
+      font-size: 12px; color: var(--text-dim);
+      text-align: center; padding: 14px 0;
+    }
+    .hist-item {
+      display: flex; align-items: center; gap: 6px;
+      padding: 8px 10px;
+      background: var(--panel-2);
+      border: 1px solid var(--line);
+      border-left: 2px solid var(--gold-dk);
+      border-radius: 3px;
+      transition: border-color .2s;
+    }
+    .hist-item:hover { border-left-color: var(--gold); }
+    .hist-main { flex: 1; min-width: 0; }   /* min-width:0 配合省略号生效 */
+    .hist-title {
+      font-size: 12px; color: var(--text);
+      /* 三件套：一行显示 + 超出隐藏 + 省略号 */
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .hist-meta { font-size: 10px; color: var(--text-dim); margin-top: 2px; }
+    .hist-btn {
+      flex: 0 0 auto; padding: 3px 8px; font-size: 11px; cursor: pointer;
+      background: transparent; color: var(--gold);
+      border: 1px solid var(--line); border-radius: 2px; font-family: inherit;
+      transition: all .2s;
+    }
+    .hist-btn:hover { background: rgba(212,175,55,.12); border-color: var(--gold); }
+
+    /* ---------- 12. 弹窗 ---------- */
+    .modal {
+      position: fixed; inset: 0; z-index: 100;
+      display: grid; place-items: center;
+      background: rgba(0,0,0,.75);
+      backdrop-filter: blur(4px);
+    }
+    .modal-box {
+      width: min(460px, 90vw);
+      background: var(--panel); border: 1px solid var(--gold-dk);
+      border-radius: 6px; padding: 26px; box-shadow: var(--shadow);
+    }
+    .modal-box h3 { color: var(--gold); margin-bottom: 14px; font-size: 16px; }
+    .modal-box ol { padding-left: 20px; font-size: 13px; line-height: 2; color: var(--text); }
+    .modal-box b { color: var(--gold-lt); }
+    .modal-box .btn-primary { margin-top: 18px; }
+
+    /* 词组标注弹窗：内嵌独立工具页，需要比说明弹窗大得多的空间 */
+    .modal-box-wide {
+      width: min(940px, 94vw); height: min(88vh, 800px);
+      background: var(--panel); border: 1px solid var(--gold-dk);
+      border-radius: 6px; padding: 16px 22px; box-shadow: var(--shadow);
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .modal-box-wide h3 { color: var(--gold); margin: 0; font-size: 16px; }
+    .modal-sub { font-size: 12px; color: var(--text); opacity: .85; }
+    .modal-box-wide iframe { flex: 1; width: 100%; border: 1px solid var(--gold-dk); border-radius: 6px; background: #17161a; }
+    .modal-box-wide .btn-primary { align-self: flex-end; margin: 0; }
+    /* hidden 属性：HTML 里写了 hidden 就隐藏。这里强制加 display:none 防被覆盖 */
+    [hidden] { display: none !important; }
+
+    /* ---------- 13. 响应式：窄屏时两栏叠成一栏 ---------- */
+    @media (max-width: 900px) {
+      .layout { flex-direction: column; padding: 16px; }
+      .panel-input { flex: none; width: 100%; position: static; }
+      .pipeline { grid-template-columns: repeat(3, 1fr); }
+    }

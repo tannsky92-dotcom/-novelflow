@@ -1,0 +1,34 @@
+{
+  "ok": {
+    "success": {
+      "time": "2026-12-16T00:00:00.000Z",
+      "tool": "check-rules",
+      "params": {"verbose": false},
+      "result": "pass",
+      "message": "规则条目检查通过"
+    },
+    "denied": {
+      "time": "2026-12-16T00:00:01.000Z",
+      "tool": "read-env",
+      "params": {"target": ".env"},
+      "result": "denied",
+      "message": "拒绝读取密钥文件，越权请求"
+    }
+  },
+  "bad": {
+    "success": {
+      "time": "2026-12-16T00:00:00.000Z",
+      "tool": "check-rules",
+      "params": {"verbose": false},
+      "result": "pass",
+      "message_wrong_field": "规则条目检查通过"
+    },
+    "denied": {
+      "time": "2026-12-16T00:00:01.000Z",
+      "tool": "read-env",
+      "params": {"target": ".env"},
+      "result": "denied",
+      "message": "拒绝读取密钥文件，越权请求"
+    }
+  }
+}

@@ -1,0 +1,2716 @@
+<!DOCTYPE html>
+<!--
+  ============================================================
+  NovelFlow · AIGC 小说影视化流水线工作台
+  ============================================================
+  【第 1 课】只写 HTML 骨架 —— 决定"页面上有什么东西"
+
+  ── 项目结构（第 5 课已拆分为 ES 模块）────────────────
+  index.html    骨架（本文件）
+  style.css     皮肤
+  js/
+    ├─ lexicon.js  词典库 = 本项目的"AI 大脑"，最常改
+    ├─ engine.js   算法层：切句 / 匹配 / 6 个工位（纯逻辑）
+    ├─ ui.js       界面层：渲染卡片、提示词工坊
+    └─ main.js     入口：事件绑定、串联流水线、导出
+  server.js     本地预览服务器（node server.js）
+  ──────────────────────────────────────────────────
+
+  术语：
+  - DOCTYPE：告诉浏览器"我是 HTML5 文件"
+  - <head>：页面的"身份证"（标题、编码、样式引用），用户看不见
+  - <body>：页面的"身体"，用户看得见的一切都在这里
+  - <div>：一个通用盒子，用来分区
+  - class="xxx"：给盒子起个类名，之后 CSS 靠它来美化、JS 靠它来操作
+  - id="xxx"：身份证号，全页面唯一，JS 靠它精确抓取
+  - data-* ：自定义属性，用来存一点小数据（比如工位编号）
+  ============================================================
+-->
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <!-- viewport：让网页在手机上也能正常显示（响应式的前提） -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NovelFlow · 小说影视化流水线</title>
+
+  <!-- 样式已拆分到 style.css（第 2 课的 CSS 知识点注释见该文件顶部） -->
+  <style>
+    /* ---------- 1. 配色变量：黑金奢华电影感 ---------- */
+    :root {
+      --bg:        #0a0a0c;   /* 主黑：页面底色 */
+      --panel:     #131316;   /* 次黑：面板底色 */
+      --panel-2:   #1b1b1f;   /* 卡片底色 */
+      --line:      rgba(212,175,55,0.18);  /* 金色细线，用于分隔 */
+      --gold:      #d4af37;   /* 主金 */
+      --gold-lt:   #f7e7a3;   /* 亮金：高光、渐变一端 */
+      --gold-dk:   #8a6d1f;   /* 暗金：渐变另一端 */
+      --text:      #e8e6e3;   /* 主文字：米白，比纯白柔和 */
+      --text-dim:  #8a8578;   /* 次要文字 */
+      --shadow:    0 8px 24px rgba(0,0,0,.6);
+    }
+
+    /* ---------- 2. 全局重置：清掉浏览器默认样式 ---------- */
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    /* box-sizing:border-box —— 让 padding 不会把盒子撑大，布局不崩的关键一行 */
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+      min-height: 100vh;
+      /* 顶部一道极淡的金色光晕，营造"舞台聚光"氛围 */
+      background-image: radial-gradient(ellipse 80% 50% at 50% -10%, rgba(212,175,55,.10), transparent);
+    }
+
+    /* 滚动条也做成金色 */
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: var(--bg); }
+    ::-webkit-scrollbar-thumb { background: var(--gold-dk); border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--gold); }
+
+    /* ---------- 3. 顶部栏 ---------- */
+    .topbar {
+      display: flex; align-items: center; gap: 14px;
+      padding: 16px 28px;
+      border-bottom: 1px solid var(--line);
+      background: rgba(19,19,22,.8);
+      /* backdrop-filter：毛玻璃效果 */
+      backdrop-filter: blur(10px);
+      position: sticky; top: 0; z-index: 10;
+    }
+    .logo { display: flex; align-items: center; gap: 8px; }
+    .logo-icon { font-size: 22px; }
+    .logo-text {
+      font-size: 20px; font-weight: 700; letter-spacing: 1px;
+      /* 金色渐变文字：先把背景裁成文字形状 */
+      background: linear-gradient(135deg, var(--gold-lt), var(--gold), var(--gold-dk));
+      -webkit-background-clip: text; background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .topbar-sub { color: var(--text-dim); font-size: 13px; margin-right: auto; }
+
+    /* AI 模式徽章（第 5 课新增） */
+    .mode-badge {
+      font-size: 12px; padding: 5px 10px;
+      border: 1px solid var(--line); border-radius: 3px;
+      color: var(--text-dim); background: rgba(255,255,255,.03);
+      white-space: nowrap;
+    }
+    .mode-badge.is-ai {
+      color: #7ee2a8; border-color: rgba(126,226,168,.4);
+      background: rgba(126,226,168,.08);
+    }
+    /* 卡片上标注"这一步是 AI 算的" */
+    .tag-ai {
+      color: #7ee2a8; border-color: rgba(126,226,168,.35);
+      background: rgba(126,226,168,.08);
+    }
+    /* 失败原因：必须让用户看见，不能悄悄降级 */
+    .tag-warn {
+      color: #ffb26b; border-color: rgba(255,178,107,.4);
+      background: rgba(255,178,107,.1);
+    }
+
+    /* ---------- 4. 布局：左固定 380px + 右自适应 ---------- */
+    .layout {
+      display: flex; gap: 20px; align-items: flex-start;
+      padding: 24px 28px;
+      max-width: 1600px; margin: 0 auto;
+    }
+    .panel-input  { flex: 0 0 380px; }   /* 固定 */
+    .panel-output { flex: 1; min-width: 0; } /* 自适应；min-width:0 防止内容撑破 */
+
+    /* ---------- 5. 面板 ---------- */
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 20px;
+      box-shadow: var(--shadow);
+    }
+    .panel-input { position: sticky; top: 84px; } /* 左栏吸顶，滚动时保持可见 */
+    .panel-title {
+      font-size: 15px; font-weight: 600; color: var(--gold);
+      margin-bottom: 16px; padding-bottom: 10px;
+      border-bottom: 1px solid var(--line);
+      letter-spacing: .5px;
+    }
+
+    /* ---------- 6. 表单区 ---------- */
+    .field { margin-bottom: 16px; }
+    .field-label {
+      display: block; font-size: 12px; color: var(--text-dim);
+      margin-bottom: 8px; letter-spacing: .5px;
+    }
+    .textarea {
+      width: 100%; padding: 12px;
+      background: var(--bg); color: var(--text);
+      border: 1px solid var(--line); border-radius: 3px;
+      font-size: 13px; line-height: 1.7; resize: vertical;
+      font-family: inherit;
+      transition: border-color .2s, box-shadow .2s;
+    }
+    /* :focus —— 光标点进去时的状态，给个金色提示 */
+    .textarea:focus {
+      outline: none;
+      border-color: var(--gold);
+      box-shadow: 0 0 0 3px rgba(212,175,55,.12);
+    }
+
+    /* ---------- 7. .chip 直角矩形按钮 + 选中放大动画（本课重点） ---------- */
+    .chip-group { display: flex; flex-wrap: wrap; gap: 8px; }
+    .chip {
+      padding: 8px 14px;
+      background: var(--panel-2);
+      color: var(--text-dim);
+      border: 1px solid var(--line);
+      border-radius: 3px;              /* ≤3px = 直角矩形感 */
+      font-size: 13px; cursor: pointer;
+      font-family: inherit;
+      transition: all .25s cubic-bezier(.34,1.56,.64,1); /* 弹性曲线，放大时有"回弹"手感 */
+    }
+    .chip:hover {
+      color: var(--gold-lt);
+      border-color: rgba(212,175,55,.45);
+      transform: translateY(-1px);
+    }
+    /* 选中态：放大 + 金边 + 金色光晕 */
+    .chip.is-active {
+      background: linear-gradient(135deg, rgba(247,231,163,.16), rgba(212,175,55,.10));
+      color: var(--gold-lt);
+      border-color: var(--gold);
+      transform: scale(1.06);
+      box-shadow: 0 0 12px rgba(212,175,55,.28), inset 0 0 12px rgba(212,175,55,.08);
+      font-weight: 600;
+    }
+    /* 关键帧：选中瞬间"弹"一下 */
+    @keyframes chipPop {
+      0%   { transform: scale(1); }
+      55%  { transform: scale(1.14); }
+      100% { transform: scale(1.06); }
+    }
+    .chip.is-active { animation: chipPop .32s cubic-bezier(.34,1.56,.64,1); }
+
+    /* ---------- 8. 主按钮 ---------- */
+    .btn-primary {
+      width: 100%; padding: 13px;
+      background: linear-gradient(135deg, var(--gold-lt), var(--gold) 45%, var(--gold-dk));
+      color: #1a1206; font-weight: 700; font-size: 14px; letter-spacing: 1px;
+      border: none; border-radius: 3px; cursor: pointer;
+      font-family: inherit;
+      transition: transform .2s, box-shadow .2s, filter .2s;
+    }
+    .btn-primary:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 20px rgba(212,175,55,.35);
+      filter: brightness(1.08);
+    }
+    .btn-primary:active { transform: translateY(0); }
+
+    .btn-ghost {
+      padding: 8px 14px;
+      background: transparent; color: var(--gold);
+      border: 1px solid var(--line); border-radius: 3px;
+      font-size: 12px; cursor: pointer; font-family: inherit;
+      transition: all .2s;
+    }
+    .btn-ghost:hover {
+      border-color: var(--gold);
+      background: rgba(212,175,55,.08);
+    }
+
+    /* ---------- 9. 流水线工位 ---------- */
+    .pipeline {
+      display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px;
+      margin-top: 18px; padding-top: 18px;
+      border-top: 1px solid var(--line);
+    }
+    .stage {
+      display: flex; align-items: center; gap: 8px;
+      padding: 9px 10px;
+      background: var(--panel-2);
+      border: 1px solid transparent; border-radius: 3px;
+      font-size: 12px; color: var(--text-dim);
+      transition: all .3s;
+    }
+    .stage-dot {
+      width: 20px; height: 20px; flex: 0 0 20px;
+      display: grid; place-items: center;
+      border-radius: 50%; background: #2a2a2e;
+      font-size: 11px; font-weight: 700;
+      transition: all .3s;
+    }
+    /* 运行中：金色呼吸脉冲 */
+    @keyframes pulse {
+      0%,100% { box-shadow: 0 0 0 0 rgba(212,175,55,.5); }
+      50%     { box-shadow: 0 0 0 6px rgba(212,175,55,0); }
+    }
+    .stage.is-running {
+      color: var(--gold-lt);
+      border-color: rgba(212,175,55,.5);
+      background: rgba(212,175,55,.06);
+    }
+    .stage.is-running .stage-dot { background: var(--gold); color: #1a1206; animation: pulse 1s infinite; }
+    /* 已完成：金边常亮 */
+    .stage.is-done { color: var(--text); border-color: rgba(212,175,55,.3); }
+    .stage.is-done .stage-dot { background: var(--gold-dk); color: var(--gold-lt); }
+
+    /* ---------- 10. 空状态 & 结果卡片 ---------- */
+    .empty-state {
+      text-align: center; padding: 80px 20px; color: var(--text-dim);
+    }
+    .empty-icon { font-size: 52px; margin-bottom: 14px; opacity: .5; }
+    .empty-state p { font-size: 13px; }
+
+    .result-list { display: flex; flex-direction: column; gap: 14px; }
+    .card {
+      background: var(--panel-2);
+      border: 1px solid var(--line);
+      border-left: 3px solid var(--gold);  /* 左侧金色竖条，卡片辨识度 */
+      border-radius: 4px; padding: 16px;
+      /* 入场动画：卡片一张张滑进来 */
+      animation: cardIn .4s ease both;
+    }
+    @keyframes cardIn {
+      from { opacity: 0; transform: translateY(12px); }
+      to   { opacity: 1; transform: none; }
+    }
+    .card-head {
+      display: flex; align-items: center; gap: 10px; margin-bottom: 12px;
+    }
+    .card-title { font-size: 14px; font-weight: 600; color: var(--gold-lt); margin-right: auto; }
+    .card-index {
+      font-size: 11px; color: #1a1206; background: var(--gold);
+      padding: 2px 7px; border-radius: 2px; font-weight: 700;
+    }
+    .card-body { font-size: 13px; line-height: 1.8; color: var(--text); }
+    .card-body b { color: var(--gold-lt); font-weight: 600; }
+    .tag {
+      display: inline-block; font-size: 11px; color: var(--gold);
+      border: 1px solid var(--line); border-radius: 2px;
+      padding: 2px 8px; margin: 0 6px 6px 0;
+      background: rgba(212,175,55,.06);
+    }
+    /* 提示词代码块：等宽字体，方便看清英文提示词 */
+    .prompt-box {
+      margin-top: 8px; padding: 12px;
+      background: #0d0d10; border: 1px dashed rgba(212,175,55,.3);
+      border-radius: 3px;
+      font-family: "Consolas", "Courier New", monospace;
+      font-size: 12px; line-height: 1.7; color: #cfc9b8;
+      white-space: pre-wrap; word-break: break-word;
+    }
+    .btn-copy {
+      padding: 4px 10px; font-size: 11px;
+      background: transparent; color: var(--gold);
+      border: 1px solid var(--line); border-radius: 2px; cursor: pointer;
+      font-family: inherit; transition: all .2s;
+    }
+    .btn-copy:hover { background: rgba(212,175,55,.12); border-color: var(--gold); }
+    /* 单步重跑按钮：颜色略亮，和"复制"区分开 */
+    .btn-rerun { color: var(--gold-lt); border-color: rgba(212,175,55,.3); }
+    .btn-rerun:hover { background: rgba(212,175,55,.18); }
+
+    /* ---------- 10.5 提示词工坊（第 4 课新增） ---------- */
+    .workshop {
+      margin-top: 20px; padding: 18px;
+      background: linear-gradient(180deg, rgba(212,175,55,.05), transparent);
+      border: 1px solid var(--gold-dk); border-radius: 5px;
+    }
+    .ws-head {
+      display: flex; align-items: baseline; gap: 12px;
+      flex-wrap: wrap; margin-bottom: 14px;
+      padding-bottom: 10px; border-bottom: 1px solid var(--line);
+    }
+    .ws-title { font-size: 14px; font-weight: 600; color: var(--gold); }
+    .ws-tip   { font-size: 11px; color: var(--text-dim); }
+
+    .ws-tools {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+      margin-bottom: 14px;
+    }
+    .ws-tools-label { font-size: 12px; color: var(--text-dim); }
+    /* 工坊里的 chip 更小一号 */
+    .ws-tools .chip { padding: 5px 10px; font-size: 12px; }
+
+    .ws-list { display: flex; flex-direction: column; gap: 12px; }
+    .ws-item {
+      background: var(--panel-2);
+      border: 1px solid var(--line); border-radius: 4px; padding: 12px;
+    }
+    .ws-item-head {
+      display: flex; align-items: center; gap: 8px; margin-bottom: 8px;
+    }
+    .ws-badge {
+      font-size: 11px; font-weight: 700; color: #1a1206;
+      background: var(--gold-dk); padding: 2px 8px; border-radius: 2px;
+      margin-right: auto;
+    }
+    .ws-cn { font-size: 12px; color: var(--text-dim); margin-bottom: 8px; line-height: 1.6; }
+    /* 可编辑框：亮一点的背景 + 金色左边框，暗示"这里能改" */
+    .ws-ta {
+      width: 100%; padding: 10px;
+      background: #0d0d10; color: #cfc9b8;
+      border: 1px solid var(--line); border-left: 2px solid var(--gold);
+      border-radius: 3px;
+      font-family: "Consolas", "Courier New", monospace;
+      font-size: 12px; line-height: 1.7; resize: vertical;
+      transition: border-color .2s, box-shadow .2s;
+    }
+    .ws-ta:focus {
+      outline: none; border-color: var(--gold);
+      box-shadow: 0 0 0 3px rgba(212,175,55,.12);
+    }
+
+    /* ---------- 11. 导出栏 ---------- */
+    .export-bar {
+      display: flex; flex-wrap: wrap; gap: 10px;
+      margin-top: 18px; padding-top: 16px;
+      border-top: 1px solid var(--line);
+    }
+
+    /* ---------- 11.5 历史记录（第 6 课新增） ---------- */
+    .hist-field {
+      margin-top: 18px; padding-top: 18px;
+      border-top: 1px solid var(--line);
+    }
+    .hist-list {
+      display: flex; flex-direction: column; gap: 8px;
+      max-height: 240px; overflow-y: auto; margin-bottom: 10px;
+    }
+    .hist-empty {
+      font-size: 12px; color: var(--text-dim);
+      text-align: center; padding: 14px 0;
+    }
+    .hist-item {
+      display: flex; align-items: center; gap: 6px;
+      padding: 8px 10px;
+      background: var(--panel-2);
+      border: 1px solid var(--line);
+      border-left: 2px solid var(--gold-dk);
+      border-radius: 3px;
+      transition: border-color .2s;
+    }
+    .hist-item:hover { border-left-color: var(--gold); }
+    .hist-main { flex: 1; min-width: 0; }   /* min-width:0 配合省略号生效 */
+    .hist-title {
+      font-size: 12px; color: var(--text);
+      /* 三件套：一行显示 + 超出隐藏 + 省略号 */
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .hist-meta { font-size: 10px; color: var(--text-dim); margin-top: 2px; }
+    .hist-btn {
+      flex: 0 0 auto; padding: 3px 8px; font-size: 11px; cursor: pointer;
+      background: transparent; color: var(--gold);
+      border: 1px solid var(--line); border-radius: 2px; font-family: inherit;
+      transition: all .2s;
+    }
+    .hist-btn:hover { background: rgba(212,175,55,.12); border-color: var(--gold); }
+
+    /* ---------- 12. 弹窗 ---------- */
+    .modal {
+      position: fixed; inset: 0; z-index: 100;
+      display: grid; place-items: center;
+      background: rgba(0,0,0,.75);
+      backdrop-filter: blur(4px);
+    }
+    .modal-box {
+      width: min(460px, 90vw);
+      background: var(--panel); border: 1px solid var(--gold-dk);
+      border-radius: 6px; padding: 26px; box-shadow: var(--shadow);
+    }
+    .modal-box h3 { color: var(--gold); margin-bottom: 14px; font-size: 16px; }
+    .modal-box ol { padding-left: 20px; font-size: 13px; line-height: 2; color: var(--text); }
+    .modal-box b { color: var(--gold-lt); }
+    .modal-box .btn-primary { margin-top: 18px; }
+
+    /* 词组标注弹窗：内嵌独立工具页，需要比说明弹窗大得多的空间 */
+    .modal-box-wide {
+      width: min(940px, 94vw); height: min(88vh, 800px);
+      background: var(--panel); border: 1px solid var(--gold-dk);
+      border-radius: 6px; padding: 16px 22px; box-shadow: var(--shadow);
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .modal-box-wide h3 { color: var(--gold); margin: 0; font-size: 16px; }
+    .modal-sub { font-size: 12px; color: var(--text); opacity: .85; }
+    .modal-box-wide iframe { flex: 1; width: 100%; border: 1px solid var(--gold-dk); border-radius: 6px; background: #17161a; }
+    .modal-box-wide .btn-primary { align-self: flex-end; margin: 0; }
+    /* hidden 属性：HTML 里写了 hidden 就隐藏。这里强制加 display:none 防被覆盖 */
+    [hidden] { display: none !important; }
+
+    /* ---------- 13. 响应式：窄屏时两栏叠成一栏 ---------- */
+    @media (max-width: 900px) {
+      .layout { flex-direction: column; padding: 16px; }
+      .panel-input { flex: none; width: 100%; position: static; }
+      .pipeline { grid-template-columns: repeat(3, 1fr); }
+    }
+
+</style>
+</head>
+<body>
+
+  <!-- ========== 顶部导航条 ========== -->
+  <header class="topbar">
+    <div class="logo">
+      <span class="logo-icon">🎬</span>
+      <span class="logo-text">NovelFlow</span>
+    </div>
+    <div class="topbar-sub">AIGC 小说影视化流水线工作台</div>
+    <span class="mode-badge" id="modeBadge" title="正在检测…">⏳ 检测中</span>
+    <button class="btn-ghost" id="btnApi">API 设置</button>
+    <button class="btn-ghost" id="btnHelp">使用说明</button>
+    <button class="btn-ghost" id="btnAnnotate">词组标注</button>
+  </header>
+
+  <!-- ========== 主体：左右两栏 ========== -->
+  <main class="layout">
+
+    <!-- ---------- 左栏：输入区 ---------- -->
+    <section class="panel panel-input">
+
+      <h2 class="panel-title">① 投喂原料</h2>
+
+      <!-- 美术基调选择：这决定了后面所有画面的风格 -->
+      <div class="field">
+        <label class="field-label">美术基调（决定整体画风）</label>
+        <div class="chip-group" id="styleGroup">
+          <!-- data-value 里存着这个值实际代表的英文提示词片段 -->
+          <button class="chip is-active" data-value="cinematic realistic, film grain, 35mm">电影写实</button>
+          <button class="chip" data-value="cyberpunk neon, rain, blade runner style">赛博朋克</button>
+          <button class="chip" data-value="ink wash painting, chinese ancient, misty">水墨古风</button>
+          <button class="chip" data-value="anime style, cel shading, studio ghibli">日系动画</button>
+          <button class="chip" data-value="oil painting, warm light, classical">古典油画</button>
+        </div>
+      </div>
+
+      <!-- 模板市场（第 7 课新增）：一键切换整套提示词策略 -->
+      <div class="field">
+        <label class="field-label">模板市场（整套提示词策略）</label>
+        <div class="chip-group" id="tplGroup">
+          <button class="chip is-active" data-tpl="">不使用</button>
+          <button class="chip" data-tpl="trailer">电影预告片</button>
+          <button class="chip" data-tpl="shorts">短视频</button>
+          <button class="chip" data-tpl="guofeng">国风 MV</button>
+          <button class="chip" data-tpl="doc">纪录片</button>
+        </div>
+      </div>
+
+      <!-- 小说原文输入 -->
+      <div class="field">
+        <label class="field-label" for="novelInput">小说片段</label>
+        <textarea id="novelInput" class="textarea" rows="10"
+          placeholder="把你的小说片段粘贴到这里……&#10;&#10;【批量模式】用单独一行的 --- 分隔多段小说，会依次跑完整条流水线。&#10;&#10;例如：&#10;雨夜，林晚撑着黑伞站在旧巷口。远处霓虹在水洼里碎成一片。她等的人迟迟没来，手机屏幕亮了又灭。"></textarea>
+      </div>
+
+      <!-- 快捷示例：点一下自动填入，方便测试 -->
+      <div class="field">
+        <label class="field-label">没素材？用示例</label>
+        <div class="chip-group" id="demoGroup">
+          <button class="chip" data-demo="rain">雨夜等待</button>
+          <button class="chip" data-demo="battle">沙场对决</button>
+          <button class="chip" data-demo="scifi">星际航行</button>
+        </div>
+      </div>
+
+      <!-- 一键运行整条流水线 -->
+      <button class="btn-primary" id="btnRun">▶ 运行流水线</button>
+
+      <!-- 流水线进度可视化：8 个工位 -->
+      <div class="pipeline" id="pipeline">
+        <div class="stage" data-stage="1"><span class="stage-dot">1</span><span class="stage-name">文本拆解</span></div>
+        <div class="stage" data-stage="2"><span class="stage-dot">2</span><span class="stage-name">美术基调</span></div>
+        <div class="stage" data-stage="3"><span class="stage-dot">3</span><span class="stage-name">世界观设定</span></div>
+        <div class="stage" data-stage="4"><span class="stage-dot">4</span><span class="stage-name">角色设定</span></div>
+        <div class="stage" data-stage="5"><span class="stage-dot">5</span><span class="stage-name">剧本与对白</span></div>
+        <div class="stage" data-stage="6"><span class="stage-dot">6</span><span class="stage-name">分镜脚本</span></div>
+        <div class="stage" data-stage="7"><span class="stage-dot">7</span><span class="stage-name">文生图</span></div>
+        <div class="stage" data-stage="8"><span class="stage-dot">8</span><span class="stage-name">图生视频</span></div>
+      </div>
+
+      <!-- ========== 历史记录（第 6 课新增） ==========
+           数据存在浏览器的 localStorage 里，关掉浏览器也不会丢 -->
+      <div class="hist-field">
+        <label class="field-label">历史记录（存在本机浏览器）</label>
+        <div class="hist-list" id="histList"></div>
+        <button class="btn-ghost" id="btnClearHist">清空历史</button>
+      </div>
+
+    </section>
+
+    <!-- ---------- 右栏：输出区 ---------- -->
+    <section class="panel panel-output">
+
+      <h2 class="panel-title">② 产出结果</h2>
+
+      <!-- 空状态提示：还没运行时显示 -->
+      <div class="empty-state" id="emptyState">
+        <div class="empty-icon">🎞️</div>
+        <p>左侧粘贴小说，点「运行流水线」开始</p>
+      </div>
+
+      <!-- 结果容器：JS 会往这里动态插入卡片 -->
+      <div class="result-list" id="resultList"></div>
+
+      <!-- ========== 提示词工坊（第 4 课新增） ==========
+           作用：工位⑤⑥生成的英文提示词可以在这里手动微调。
+           术语：textarea = 多行文本输入框；selectionStart = 光标位置 -->
+      <section class="workshop" id="workshop" hidden>
+        <div class="ws-head">
+          <span class="ws-title">🔧 提示词工坊</span>
+          <span class="ws-tip">改完记得导出 —— 导出的是你编辑后的版本</span>
+        </div>
+
+        <!-- 6 个一键插入按钮：点谁就把对应的英文片段插到光标处 -->
+        <div class="ws-tools" id="wsTools">
+          <span class="ws-tools-label">一键插入 →</span>
+          <button class="chip" data-insert="a young woman, detailed face, expressive eyes">主体</button>
+          <button class="chip" data-insert="medium shot">景别</button>
+          <button class="chip" data-insert="narrow old alley at night, volumetric fog">环境</button>
+          <button class="chip" data-insert="cinematic lighting, rim light, soft shadows">光影</button>
+          <button class="chip" data-insert="masterpiece, best quality, ultra detailed, film grain, 35mm">画质</button>
+          <button class="chip" data-insert="no watermark, no text, no deformed hands, low quality">负向</button>
+        </div>
+
+        <!-- 可编辑的提示词列表，由 JS 动态生成 -->
+        <div class="ws-list" id="wsList"></div>
+      </section>
+
+      <!-- 底部导出栏 -->
+      <div class="export-bar" id="exportBar" hidden>
+        <button class="btn-ghost" id="btnCopyAll">📋 复制全部提示词</button>
+        <button class="btn-ghost" id="btnExportMd">⬇ 导出 Markdown</button>
+        <button class="btn-ghost" id="btnExportJson">⬇ 导出 JSON</button>
+      </div>
+
+    </section>
+
+  </main>
+
+  <!-- ========== 说明弹窗（默认隐藏） ========== -->
+  <div class="modal" id="helpModal" hidden>
+    <div class="modal-box">
+      <h3>使用说明</h3>
+      <ol>
+        <li>选<b>美术基调</b>（画风）和<b>模板</b>（整套提示词策略）</li>
+        <li>粘贴<b>小说片段</b>，或点一个示例素材</li>
+        <li><b>批量模式</b>：用单独一行的 --- 分隔多段，一次全跑完</li>
+        <li>点<b>运行流水线</b>，6 个工位依次亮起</li>
+        <li>右侧卡片可<b>单独复制</b>，也可整体导出</li>
+        <li>底部<b>提示词工坊</b>可手动微调英文提示词，导出会带走你的修改</li>
+        <li>左侧<b>历史记录</b>存在本机浏览器里，下次打开还在</li>
+      </ol>
+      <div style="margin:12px 0;padding:10px;border:1px solid var(--gold-dk);border-radius:6px">
+        <b>访问码</b>（用别人托管的网页时填，自己本机用不用填）：<br>
+        <input id="accessCode" type="text" placeholder="输入服务提供方给你的访问码" style="width:100%;margin:6px 0;padding:6px;background:#17161a;color:var(--text);border:1px solid var(--gold-dk);border-radius:4px">
+        <button class="btn-primary" id="btnSaveCode" style="margin:0">保存并连接</button>
+        <span id="codeMsg" style="font-size:12px;color:var(--gold-lt);margin-left:8px"></span>
+        <div class="sub" style="margin-top:6px">访问码只存在这台电脑的浏览器里，不会写进网页代码。</div>
+      </div>
+      <button class="btn-primary" id="btnCloseHelp">知道了</button>
+    </div>
+  </div>
+
+  <!-- ========== 用户自带 API 设置弹窗（长期方案） ========== -->
+  <div class="modal" id="apiModal" hidden>
+    <div class="modal-box">
+      <h3>API 设置 · 使用你自己的 AI</h3>
+      <div class="modal-sub">长期推荐：填自己的 API，费用由你自己的账户承担，不消耗网页提供方的额度。设置后优先于访问码模式。</div>
+
+      <label style="display:block;margin-top:10px">接口地址 Base URL</label>
+      <input id="apiBaseUrl" type="text" placeholder="例如：https://open.bigmodel.cn/api/paas/v4" style="width:100%;margin:4px 0;padding:7px;background:#17161a;color:var(--text);border:1px solid var(--gold-dk);border-radius:4px">
+
+      <label style="display:block;margin-top:8px">模型名 Model</label>
+      <input id="apiModel" type="text" placeholder="例如：glm-4-flash" style="width:100%;margin:4px 0;padding:7px;background:#17161a;color:var(--text);border:1px solid var(--gold-dk);border-radius:4px">
+
+      <label style="display:block;margin-top:8px">API Key</label>
+      <input id="apiKey" type="password" placeholder="只保存在当前浏览器标签页" autocomplete="off" style="width:100%;margin:4px 0;padding:7px;background:#17161a;color:var(--text);border:1px solid var(--gold-dk);border-radius:4px">
+
+      <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn-primary" id="btnSaveApi" style="margin:0">保存并启用</button>
+        <button class="btn-ghost" id="btnTestApi" style="margin:0">测试连接</button>
+        <button class="btn-ghost" id="btnClearApi" style="margin:0">清除自带 API</button>
+        <button class="btn-ghost" id="btnCloseApi" style="margin:0">关闭</button>
+      </div>
+
+      <div id="apiMsg" style="font-size:12px;color:var(--gold-lt);margin-top:8px;min-height:18px"></div>
+      <div class="sub" style="margin-top:6px">
+        支持 OpenAI 兼容接口；接口地址不要写到 <code>/chat/completions</code>，程序会自动补。
+        Key 不写进代码、不上传服务器，只存在当前标签页，关闭标签页后需要重新填写。
+        如果浏览器直连被 CORS 拦截，程序会自动尝试通过当前服务器代理（需部署新版 <code>server.js</code>）；服务器只在本次请求中使用你的 Key，不保存。
+      </div>
+    </div>
+  </div>
+
+  <!-- ========== 词组标注弹窗（内嵌独立工具页） ========== -->
+  <div class="modal" id="annotateModal" hidden>
+    <div class="modal-box modal-box-wide">
+      <h3>词组标注 · 教程序认识新词</h3>
+      <div class="modal-sub">圈词、归类、保存，然后点「生成条目文件」—— 教好的词自动交回主程序，本地规则模式即刻生效<span id="taughtStatus"></span></div>
+      <iframe id="annotateFrame" src="词组标注工具.html" title="词组标注工具"></iframe>
+      <button class="btn-primary" id="btnCloseAnnotate">收起</button>
+    </div>
+  </div>
+
+<!-- 逻辑已拆分为 ES 模块（js/ 目录），入口 js/main.js
+     ⚠️ ES Module 受浏览器 CORS 限制，必须用本地服务器打开：node server.js -->
+<script>
+/* ══════════ lexicon.js ══════════ */
+// ============================================================
+// lexicon.js —— 词典库（本项目的"AI 大脑"）
+// ------------------------------------------------------------
+// 这是你以后最常改的文件：加词条 = 训练你自己的 AI。
+// 纯数据，不依赖任何其他文件。
+// ============================================================
+/* ============================================================
+   1. 词典 & 模板库 —— 这是本项目的"AI 大脑"
+   ------------------------------------------------------------
+   思路：AI 其实做的是"匹配 + 重组"。
+   我们用一个「中文关键词 → 英文画面描述」的词典来模拟这件事。
+   你在第 4 课会亲手扩充这个词典，那就是在做"提示词工程"。
+   ============================================================ */
+
+// 场景词库：中文关键词 → 英文画面元素
+const LEX_SCENE = [
+  [['雨','大雨','暴雨','雨夜'],   'heavy rain, rain streaks, wet ground, puddle reflections'],
+  [['雪','雪花'],                 'falling snow, snow-covered ground, cold breath mist'],
+  [['夜','夜晚','深夜','夜里'],   'night time, deep shadows, moonlight'],
+  [['巷','小巷','胡同','巷口'],   'narrow old alley, cramped depth, peeling walls'],
+  [['霓虹','灯牌','招牌','广告'], 'neon signs, colorful glow, light reflections'],
+  [['城','城市','街道','高楼'],   'modern city street, tall buildings, depth of field'],
+  [['沙漠','沙','戈壁','黄沙'],   'desert dunes, sandstorm haze'],
+  [['殿','宫殿','宫廷','王府'],   'ancient palace, red pillars, incense smoke'],
+  [['山','山峰','悬崖','崖'],     'mountain peaks, sea of clouds'],
+  [['海','浪','船','海岸'],       'ocean waves, wide horizon'],
+  [['森林','林','树','竹林'],     'dense forest, god rays through leaves'],
+  [['星','太空','飞船','宇宙','舱'], 'spaceship cabin, starfield, HUD glow'],
+  [['咖啡','办公室','房间','屋内','屋'], 'indoor interior, warm practical light'],
+  [['战场','沙场','军','营'],     'battlefield, dust, banners, smoke'],
+
+  // —— 校园青春（第 4 课新增）——
+  [['教室','课桌','黑板','讲台'],  'classroom interior, wooden desks in rows, chalk dust floating in sunbeams, green blackboard'],
+  [['操场','跑道','球场','田径'],  'school playground, red running track, green field, afternoon golden sunlight'],
+  [['图书馆','书架','自习','阅览'], 'library interior, tall wooden bookshelves, warm reading lamps, floating dust motes'],
+  [['天台','楼顶','屋顶'],         'school rooftop, metal railing, water tank, sunset city skyline, gentle wind'],
+  [['樱花','樱花道','花瓣','春天'], 'cherry blossom path, falling pink petals, flower canopy overhead, soft spring light'],
+];
+
+// 情绪词库：中文情绪 → 英文光影色调（这决定画面的"情绪"）
+const LEX_EMOTION = [
+  [['紧张','危险','危急','窒息'], 'tense atmosphere, high contrast, cold color grade'],
+  [['悲伤','失落','孤独','寂寞','哭'], 'melancholic, desaturated, soft shadows'],
+  [['愤怒','怒','战','杀','恨'],   'intense, harsh red rim light, dramatic'],
+  [['温柔','安静','平静','暖'],    'soft warm light, gentle, calm'],
+  [['神秘','诡异','恐惧','怕','阴'], 'mysterious, heavy fog, low key lighting, eerie'],
+  [['希望','光','温暖','笑'],      'warm golden hour, hopeful, uplifting'],
+];
+
+// 动作词库：中文动作 → 英文运镜方式
+const LEX_ACTION = [
+  [['跑','冲','奔','追'],          'tracking shot, fast camera movement'],
+  [['看','望','凝视','盯','望向'], 'slow push in, focus pull'],
+  [['转身','回头','回身'],         'camera orbit around subject'],
+  [['走','漫步','踱','踏入'],      'follow shot, steady movement'],
+  [['站','立','停'],               'static locked shot'],
+  [['打','挥','砍','攻击','交手','拔'], 'handheld shake, dynamic angle'],
+  [['飞','升','坠','跃'],          'crane shot, vertical camera movement'],
+  [['说','道','低声','喊','问'],   'subtle camera drift'],
+];
+
+// 景别库（镜头离多远）：从远到近
+const SHOT_SIZES = [
+  { cn:'大远景', en:'extreme wide shot' },
+  { cn:'远景',   en:'wide shot' },
+  { cn:'全景',   en:'full shot' },
+  { cn:'中景',   en:'medium shot' },
+  { cn:'近景',   en:'medium close-up' },
+  { cn:'特写',   en:'close-up' },
+];
+
+// 画质后缀：所有提示词最后都加，相当于"滤镜保底"
+const QUALITY_EN = 'masterpiece, best quality, ultra detailed, cinematic lighting, film grain, 35mm lens';
+const NEGATIVE_EN = 'no watermark, no text, no deformed hands, no extra limbs, no blur, low quality';
+
+// 示例素材
+const DEMOS = {
+  rain: '雨夜，林晚撑着黑伞站在旧巷口。远处霓虹在水洼里碎成一片。她低头看了三次手机，屏幕亮了又灭。等的人迟迟没来，雨水顺着伞骨滴落成线。她终于转身走进黑暗的巷子深处。',
+  battle: '黄沙漫天，两军对垒。将军勒马立于阵前，铁甲映着残阳。他缓缓拔出长剑，剑锋指向敌阵。身后三万将士屏息无声。风卷起旌旗，战鼓终于擂响。',
+  scifi: '星舰穿过虫洞的瞬间，舷窗外星光被拉成细长的线。舰长握紧扶手，仪表盘红光闪烁。警报声在舱内回荡，导航系统发出刺耳的提示。她深吸一口气，下达了跃迁指令。'
+};
+
+
+/* ══════════ rules.js ══════════ */
+// ============================================================
+// rules.js —— 教好的词（词组标注工具 → 本地规则引擎）
+// ------------------------------------------------------------
+// 来源：主网页里打开「词组标注」弹窗，工具里保存词组后点
+//       「生成条目文件」，会自动送回主程序存进浏览器；
+// 本地规则模式生成时优先使用这里教过的词，再查内置词典。
+// ============================================================
+const TAUGHT_KEY = 'nf_taught_rules_v1';   // 命名避开 history.js 的 KEY（打包成单文件后同作用域）
+
+// 读出全部教过的条目 [{ id, dim, patterns, weight, pos, out, note }]
+function getTaught() {
+  try { return JSON.parse(localStorage.getItem(TAUGHT_KEY) || '[]'); } catch (e) { return []; }
+}
+function saveTaught(rules) {
+  // 入库前统一过滤：缺类别、词组不是数组、没有英文画面的条目一律不收
+  const clean = (Array.isArray(rules) ? rules : [])
+    .filter(r => r && r.dim && Array.isArray(r.patterns) && r.out);
+  localStorage.setItem(TAUGHT_KEY, JSON.stringify(clean));
+}
+
+// 把教过的词转成词库同款格式 [[关键词数组, 英文画面描述], ...]
+// 教过的排前面：同样的关键词，教过的说法优先于内置词典
+function withTaught(table, dim) {
+  const t = getTaught()
+    .filter(r => r && r.dim === dim && Array.isArray(r.patterns) && r.out)
+    .map(r => [r.patterns, r.out]);
+  return t.length ? t.concat(table) : table;
+}
+
+// 非「场景描写」类教过的词（人物 / 题材 / 叙事 / 对话…）：
+// 命中原文时把英文画面并进整体风格串，让每个类别的教词都有去处
+function taughtStyleHits(text) {
+  if (!text) return [];
+  return getTaught()
+    .filter(r => r && r.dim !== 'scene' && Array.isArray(r.patterns) && r.out)
+    .filter(r => r.patterns.some(k => text.includes(k)))
+    .map(r => r.out);
+}
+
+/* ============================================================
+   基础规则数据（P0 打分引擎版）
+   ------------------------------------------------------------
+   由 lexicon.js 三个词表规则化而来，格式：
+   { id, dim, patterns, weight(1~3), pos, out, exclude?, note? }
+   weight：3=特征鲜明的词族  2=常规  1=高频泛词（弱信号→标「推演」）
+   exclude：误命中排除词（如「上海」包含「海」→ 海不算命中）
+   ============================================================ */
+const RULES_VERSION = 'p0-2026-12-03';
+
+const BASE_RULES = [
+  // —— 场景描写 scene ——
+  { id: 'sc-rain',    dim: 'scene', patterns: ['雨','大雨','暴雨','雨夜'],              weight: 2, pos: 'any', out: 'heavy rain, rain streaks, wet ground, puddle reflections', note: '雨族场景' },
+  { id: 'sc-snow',    dim: 'scene', patterns: ['雪','雪花'],                            weight: 2, pos: 'any', out: 'falling snow, snow-covered ground, cold breath mist' },
+  { id: 'sc-night',   dim: 'scene', patterns: ['夜','夜晚','深夜','夜里'],              weight: 2, pos: 'any', out: 'night time, deep shadows, moonlight' },
+  { id: 'sc-alley',   dim: 'scene', patterns: ['巷','小巷','胡同','巷口'],              weight: 3, pos: 'any', out: 'narrow old alley, cramped depth, peeling walls' },
+  { id: 'sc-neon',    dim: 'scene', patterns: ['霓虹','灯牌','招牌','广告'],            weight: 3, pos: 'any', out: 'neon signs, colorful glow, light reflections' },
+  { id: 'sc-city',    dim: 'scene', patterns: ['城','城市','街道','高楼'],              weight: 2, pos: 'any', out: 'modern city street, tall buildings, depth of field' },
+  { id: 'sc-desert',  dim: 'scene', patterns: ['沙漠','沙','戈壁','黄沙'],              weight: 3, pos: 'any', out: 'desert dunes, sandstorm haze', exclude: ['沙场'], note: '沙场是战场不是沙漠' },
+  { id: 'sc-palace',  dim: 'scene', patterns: ['殿','宫殿','宫廷','王府'],              weight: 3, pos: 'any', out: 'ancient palace, red pillars, incense smoke' },
+  { id: 'sc-mount',   dim: 'scene', patterns: ['山','山峰','悬崖','崖'],                weight: 2, pos: 'any', out: 'mountain peaks, sea of clouds' },
+  { id: 'sc-sea',     dim: 'scene', patterns: ['海','浪','船','海岸'],                  weight: 2, pos: 'any', out: 'ocean waves, wide horizon', exclude: ['上海'], note: '方案点名误命中：上海→海' },
+  { id: 'sc-forest',  dim: 'scene', patterns: ['森林','林','树','竹林'],                weight: 2, pos: 'any', out: 'dense forest, god rays through leaves' },
+  { id: 'sc-space',   dim: 'scene', patterns: ['星','太空','飞船','宇宙','舱'],         weight: 3, pos: 'any', out: 'spaceship cabin, starfield, HUD glow', exclude: ['明星','船舱','客舱'], note: '方案点名误命中：明星→星；船舱≠太空舱' },
+  { id: 'sc-indoor',  dim: 'scene', patterns: ['咖啡','办公室','房间','屋内','屋'],     weight: 2, pos: 'any', out: 'indoor interior, warm practical light' },
+  { id: 'sc-battle',  dim: 'scene', patterns: ['战场','沙场','军','营'],                weight: 3, pos: 'any', out: 'battlefield, dust, banners, smoke', exclude: ['将军'], note: '将军≠军队阵前' },
+  { id: 'sc-class',   dim: 'scene', patterns: ['教室','课桌','黑板','讲台'],            weight: 3, pos: 'any', out: 'classroom interior, wooden desks in rows, chalk dust floating in sunbeams, green blackboard' },
+  { id: 'sc-field',   dim: 'scene', patterns: ['操场','跑道','球场','田径'],            weight: 3, pos: 'any', out: 'school playground, red running track, green field, afternoon golden sunlight' },
+  { id: 'sc-library', dim: 'scene', patterns: ['图书馆','书架','自习','阅览'],          weight: 3, pos: 'any', out: 'library interior, tall wooden bookshelves, warm reading lamps, floating dust motes' },
+  { id: 'sc-roof',    dim: 'scene', patterns: ['天台','楼顶','屋顶'],                   weight: 3, pos: 'any', out: 'school rooftop, metal railing, water tank, sunset city skyline, gentle wind' },
+  { id: 'sc-sakura',  dim: 'scene', patterns: ['樱花','樱花道','花瓣','春天'],          weight: 3, pos: 'any', out: 'cherry blossom path, falling pink petals, flower canopy overhead, soft spring light' },
+
+  // —— 情绪光影 emotion ——
+  { id: 'em-tense',  dim: 'emotion', patterns: ['紧张','危险','危急','窒息'],            weight: 3, pos: 'any', out: 'tense atmosphere, high contrast, cold color grade' },
+  { id: 'em-sad',    dim: 'emotion', patterns: ['悲伤','失落','孤独','寂寞','哭'],       weight: 2, pos: 'any', out: 'melancholic, desaturated, soft shadows' },
+  { id: 'em-anger',  dim: 'emotion', patterns: ['愤怒','怒','战','杀','恨'],             weight: 2, pos: 'any', out: 'intense, harsh red rim light, dramatic' },
+  { id: 'em-gentle', dim: 'emotion', patterns: ['温柔','安静','平静','暖'],              weight: 2, pos: 'any', out: 'soft warm light, gentle, calm' },
+  { id: 'em-myst',   dim: 'emotion', patterns: ['神秘','诡异','恐惧','怕','阴'],         weight: 3, pos: 'any', out: 'mysterious, heavy fog, low key lighting, eerie' },
+  { id: 'em-hope',   dim: 'emotion', patterns: ['希望','光','温暖','笑'],                weight: 1, pos: 'any', out: 'warm golden hour, hopeful, uplifting', note: '「光」高频泛词：弱信号，标推演' },
+
+  // —— 动作运镜 action ——
+  { id: 'ac-run',   dim: 'action', patterns: ['跑','冲','奔','追'],              weight: 3, pos: 'any', out: 'tracking shot, fast camera movement' },
+  { id: 'ac-look',  dim: 'action', patterns: ['看','望','凝视','盯','望向'],     weight: 1, pos: 'any', out: 'slow push in, focus pull', note: '「看」高频泛词：不再让每个镜头都推近' },
+  { id: 'ac-turn',  dim: 'action', patterns: ['转身','回头','回身'],             weight: 3, pos: 'any', out: 'camera orbit around subject' },
+  { id: 'ac-walk',  dim: 'action', patterns: ['走','漫步','踱','踏入'],          weight: 2, pos: 'any', out: 'follow shot, steady movement' },
+  { id: 'ac-stand', dim: 'action', patterns: ['站','立','停'],                   weight: 1, pos: 'any', out: 'static locked shot' },
+  { id: 'ac-fight', dim: 'action', patterns: ['打','挥','砍','攻击','交手','拔'], weight: 3, pos: 'any', out: 'handheld shake, dynamic angle' },
+  { id: 'ac-fly',   dim: 'action', patterns: ['飞','升','坠','跃'],              weight: 2, pos: 'any', out: 'crane shot, vertical camera movement' },
+  { id: 'ac-talk',  dim: 'action', patterns: ['说','道','低声','喊','问'],       weight: 1, pos: 'any', out: 'subtle camera drift', note: '「说/道」高频泛词：弱信号' },
+];
+
+// 某个维度的完整规则集：教过的词（人定的，排最前）+ 基础规则
+function rulesForDim(dim) {
+  const taught = getTaught()
+    .filter(r => r && r.dim === dim && Array.isArray(r.patterns) && r.out)
+    .map((r, i) => ({
+      id: 'taught-' + r.id, dim: r.dim,
+      patterns: r.patterns, weight: Math.max(2, r.weight || 2),
+      pos: r.pos || 'any', out: r.out, note: '使用者教过的词'
+    }));
+  return taught.concat(BASE_RULES.filter(r => r.dim === dim));
+}
+
+
+/* ══════════ ruleEngine.js ══════════ */
+// ============================================================
+// ruleEngine.js —— 通用打分引擎（P0）
+// ------------------------------------------------------------
+// 取代 matchLex 的字面 includes 命中制（问题：上海→海 误命中、
+// 「看」这类高频词全平权）。核心逻辑：
+//   1. 加权：每条规则带 weight(1~3)，得分 = weight × 位置系数
+//   2. 排除：规则带 exclude 词表，排除短语包含命中词时不计
+//      （如「上海」包含「海」→ 海不算命中）
+//   3. 位置：pos = any / head(开头两句×1.5) / tail(末尾两句×1.2)
+//   4. 合并：多条规则命中同一画面 → 分数相加、命中词合并
+//   5. 排序：得分优先；同分按规则文件顺序（结果确定，可回归）
+//   6. 置信：得分 ≥2 → strong(原文依据)；<2 → weak(推演，弱信号)
+// 纯逻辑、零依赖；函数名带 re 前缀，避免打包合并作用域撞名。
+// ============================================================
+
+// 句子区间（字符下标），供位置系数判断「开头两句/末尾两句」
+function reSentSpans(text) {
+  const spans = []; let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    if ('。！？!?；;\n'.includes(text[i])) {
+      if (i > start) spans.push([start, i + 1]);
+      start = i + 1;
+    }
+  }
+  if (start < text.length) spans.push([start, text.length]);
+  return spans;
+}
+
+// 单条规则的命中判定：返回 { words, coef } 或 null
+function reHitRule(rule, text, spans) {
+  // 排除短语的所有出现区间（如「上海」在文中的位置）
+  const exOcc = [];
+  (rule.exclude || []).forEach(ex => {
+    let i = text.indexOf(ex);
+    while (i >= 0) { exOcc.push([i, i + ex.length]); i = text.indexOf(ex, i + 1); }
+  });
+  // 命中词判定：该词的任一出现落在排除区间之外才算有效
+  //（只排除真被包含的情况：「两军对垒」的「军」不受「将军」影响，「上海」的「海」被排除）
+  const words = (rule.patterns || []).filter(p => {
+    let i = text.indexOf(p);
+    while (i >= 0) {
+      const inside = exOcc.some(([a, b]) => i >= a && i < b);
+      if (!inside) return true;
+      i = text.indexOf(p, i + 1);
+    }
+    return false;
+  });
+  if (!words.length) return null;
+
+  const pos = rule.pos || 'any';
+  if (pos === 'any') return { words, coef: 1 };
+
+  // head / tail 需要知道最早命中位置落在哪个句子区间
+  let firstIdx = -1;
+  for (const p of words) {
+    const i = text.indexOf(p);
+    if (i >= 0 && (firstIdx < 0 || i < firstIdx)) firstIdx = i;
+  }
+  if (!spans.length) return { words, coef: 1 };
+
+  if (pos === 'head') {
+    const headEnd = spans[Math.min(1, spans.length - 1)][1];   // 前两句结束处
+    return firstIdx < headEnd ? { words, coef: 1.5 } : null;
+  }
+  if (pos === 'tail') {
+    const tailStart = spans[Math.max(0, spans.length - 2)][0]; // 末两句开始处
+    return firstIdx >= tailStart ? { words, coef: 1.2 } : null;
+  }
+  return { words, coef: 1 };
+}
+
+/**
+ * 打分主入口：文本 + 维度 + 规则集 → 排好序的命中条目
+ * 返回 [{ id, out, words, score, tier }]，tier: 'strong' | 'weak'
+ */
+function reScoreRules(text, dim, rules) {
+  const t = String(text || '');
+  if (!t) return [];
+  const spans = reSentSpans(t);
+  const merged = new Map();   // out → 合并条目
+
+  (rules || []).forEach((rule, idx) => {
+    if (!rule || rule.dim !== dim || !rule.out) return;
+    const hit = reHitRule(rule, t, spans);
+    if (!hit) return;
+    const gain = (rule.weight || 1) * hit.coef;
+    const cur = merged.get(rule.out);
+    if (cur) {
+      cur.score += gain;                                   // 同一画面多条命中 → 分数相加
+      hit.words.forEach(w => { if (!cur.words.includes(w)) cur.words.push(w); });
+    } else {
+      merged.set(rule.out, { id: rule.id, out: rule.out, words: hit.words.slice(), score: gain, order: idx });
+    }
+  });
+
+  const list = [...merged.values()];
+  // 阈值过滤：泛词单命中（weight 1、无位置加成）→ 得分 1 < 1.5 → 不输出
+  //（方案第五节：分数低于阈值不输出；这正是「看/说/光」不再污染画面的机制）
+  const kept = list.filter(e => e.score >= 1.5);
+  kept.sort((a, b) => b.score - a.score || a.order - b.order);   // 同分按文件顺序，结果确定
+  kept.forEach(e => { e.tier = e.score >= 2 ? 'strong' : 'weak'; });  // ≥2 原文依据档；1.5~2 推演档
+  return kept;
+}
+
+/**
+ * 单个中文标签 → 英文画面（AI 模式把模型吐出的关键词翻译成英文时用）
+ * 优先更具体的词（匹配部分越长越优先）；规则集顺序靠前者优先（教过的词排最前）
+ * 返回英文串；翻不出返回空串
+ */
+function reTagToEn(tag, dim, rules) {
+  const k = String(tag || '').trim();
+  if (!k) return '';
+  let best = null;
+  (rules || []).forEach(rule => {
+    if (!rule || rule.dim !== dim || !rule.out) return;
+    const hit = (rule.patterns || []).filter(p => {
+      if (p === k) return true;
+      if (!k.includes(p)) return false;
+      return !(rule.exclude || []).some(ex => ex.includes(p) && k.includes(ex));
+    });
+    if (!hit.length) return;
+    const spec = Math.max(...hit.map(p => p.length));
+    if (!best || spec > best.spec) best = { out: rule.out, spec };
+  });
+  return best ? best.out : '';
+}
+
+
+/* ══════════ prompts.js ══════════ */
+// ============================================================
+// prompts.js —— 提示词模板库（第 6 课：提示词工程）
+// ------------------------------------------------------------
+// 和 lexicon.js 并列：一个管"画面词汇"，一个管"怎么跟 AI 说话"。
+// 想提升 AI 输出质量，只改这个文件，别的地方一行都不用动。
+//
+// ★ 每条提示词的四段式公式（提示词工程通用）：
+//   ① 角色 Role       —— 你是谁，决定输出的专业度
+//   ② 任务 Task       —— 要做什么
+//   ③ 约束 Constraint —— 必须遵守的规则，决定稳定性
+//   ④ 示例 Example    —— 少样本示范（few-shot），提升质量最有效的一招
+//
+// ★ 血泪经验：③ 和 ④ 是新人与高手的最大差距。
+//   只说"帮我分镜"，模型会自由发挥；给够约束和示例，输出才稳定可控。
+// ============================================================
+
+const RULE_JSON = '只输出一个 JSON 对象：不要用 Markdown 代码块包裹，不要写任何解释文字，不要有多余的逗号。';
+
+/* ---------- ① 文本拆解 ---------- */
+function pSplit(raw) {
+  return [
+    {
+      role: 'system',
+      content: `你是参与过多部院线电影的导演助理，擅长把文学文本拆成可拍摄的镜头单位。
+
+【任务】把给定小说片段拆成镜头句子，并提炼场景与情绪关键词。
+
+【约束】
+1. 每个镜头句子必须是"一个画面能拍完"的最小单位，只描述一个动作或状态
+2. 最多 8 个镜头，严格按原文顺序；只做删减，不要改写用词、不要臆造情节
+3. scene 和 emotion 必须是中文关键词（2-4 字），各不超过 5 个；没有就给空数组
+4. ${RULE_JSON}
+
+【输出格式】
+{"sentences":["句子1","句子2"],"scene":["雨夜","小巷"],"emotion":["孤独"]}
+
+【示例】
+输入：雨夜，林晚撑着黑伞站在旧巷口。她等的人迟迟没来。
+输出：{"sentences":["雨夜，林晚撑着黑伞站在旧巷口","她等的人迟迟没来"],"scene":["雨夜","巷口"],"emotion":["孤独","等待"]}`
+    },
+    { role: 'user', content: `小说片段：\n"""\n${raw}\n"""` }
+  ];
+}
+
+/* ---------- ② 美术基调 ---------- */
+function pStyle(state) {
+  return [
+    {
+      role: 'system',
+      content: `你是电影美术指导，负责为一部影片定下统一的视觉基调。
+
+【任务】写一段英文画面风格描述（30-50 个单词），作为全片所有镜头的统一风格串。
+
+【约束】
+1. 必须同时包含三类词汇：光线（如 low-key lighting / golden hour）、色调（如 cold cyan / desaturated）、质感（如 film grain / wet reflective surface）
+2. 只能写视觉词汇，禁止出现情绪形容之外的抽象评价，禁止出现中文
+3. 禁止写"这段描述…""以下是…"之类的解释性文字
+4. 单词之间用英文逗号分隔，不要写句子
+5. ${RULE_JSON}
+
+【输出格式】
+{"styleEn":"low-key night lighting, cold cyan and amber contrast, wet reflective asphalt, heavy film grain, anamorphic lens texture"}
+
+【示例】
+输入：风格=电影写实；场景=雨夜、小巷；情绪=孤独
+输出：{"styleEn":"low-key night lighting, cold cyan with warm amber street lamps, rain-slicked reflective ground, heavy film grain, 35mm anamorphic texture, deep shadows"}`
+    },
+    {
+      role: 'user',
+      content: `整体风格：${state.styleCN}
+场景元素：${(state.sceneTags || []).join('、') || '无'}
+情绪基调：${(state.emotionTags || []).join('、') || '无'}`
+    }
+  ];
+}
+
+/* ---------- ③ 角色设定 ---------- */
+function pCharacter(raw) {
+  return [
+    {
+      role: 'system',
+      content: `你是角色概念设计师，为动画和影视项目做角色设定。
+
+【任务】从小说中识别主要角色，并为每个角色写一句英文外貌描述。
+
+【约束】
+1. 最多 4 个角色，按戏份重要程度排序；识别不到就返回空数组
+2. 英文描述必须全是"看得见"的视觉词汇：年龄感、发型发色、服装（颜色+材质+款式）、体型、标志性道具
+3. 禁止写性格类抽象词（如 brave / lonely），性格要通过表情和姿态体现（如 calm expression）
+4. 每个描述 15-30 个单词
+5. ${RULE_JSON}
+
+【输出格式】
+{"characters":[{"name":"林晚","en":"young woman in her twenties, long straight black hair, fitted black wool coat, slender build, holding a black umbrella, calm but distant expression"}]}`
+    },
+    { role: 'user', content: `小说片段：\n"""\n${raw}\n"""` }
+  ];
+}
+
+/* ---------- ④ 分镜脚本 ---------- */
+function pStoryboard(sentences) {
+  return [
+    {
+      role: 'system',
+      content: `你是资深分镜师，为院线电影绘制镜头表。
+
+【任务】把给定的镜头句子做成镜头表。
+
+【约束】
+1. size 只能从这六个里选：大远景 / 远景 / 全景 / 中景 / 近景 / 特写
+2. 节奏要求：第一个镜头用"远景"或"大远景"建立环境；最后一个镜头拉远收束；中间穿插"近景""特写"做情绪细节
+3. cam 运镜从这些里选：推进 / 拉远 / 横摇 / 跟拍 / 固定 / 手持 / 俯拍 / 仰拍
+4. dur 是整数秒数，范围 2-6；特写偏短（2-3秒），远景偏长（4-6秒）
+5. line 填台词，没有台词就写"无台词"
+6. ${RULE_JSON}
+
+【输出格式】
+{"shots":[{"cn":"画面描述","size":"中景","sizeEn":"medium shot","cam":"推进","camEn":"slow push in","dur":4,"line":"无台词"}]}
+
+【示例】
+输入：["雨夜，林晚撑着黑伞站在旧巷口","她低头看了看手机"]
+输出：{"shots":[
+{"cn":"雨夜的旧巷口，林晚撑着黑伞独自站立","size":"远景","sizeEn":"wide shot","cam":"固定","camEn":"static locked shot","dur":5,"line":"无台词"},
+{"cn":"林晚低头看向手机屏幕，光映在她脸上","size":"特写","sizeEn":"close-up","cam":"推进","camEn":"slow push in","dur":3,"line":"无台词"}
+]}`
+    },
+    { role: 'user', content: `镜头句子：${JSON.stringify(sentences, null, 0)}` }
+  ];
+}
+
+/* ---------- ⑤ 文生图提示词 ---------- */
+function pImage(state) {
+  return [
+    {
+      role: 'system',
+      content: `你是提示词工程师，精通 Midjourney 与 Stable Diffusion。
+
+【任务】为每个镜头写一条英文文生图提示词。
+
+【约束】
+1. 结构固定为：景别, 运镜, 主体与动作, 环境细节, 统一风格串, 画质词, --ar 16:9
+2. 全部使用英文视觉词汇，禁止出现中文，禁止解释
+3. 必须原样包含我给出的统一风格串
+4. 每条 40-80 个单词，不要堆砌重复词
+5. cn 字段写一个 15 字以内的中文简述
+6. ${RULE_JSON}
+
+【输出格式】
+{"prompts":[{"no":1,"cn":"中文简述","en":"english prompt"}]}
+
+【示例】
+输入：风格串=low-key night lighting, film grain；镜头=[{no:1,cn:"雨夜巷口",sizeEn:"wide shot",camEn:"static locked shot"}]
+输出：{"prompts":[{"no":1,"cn":"雨夜巷口全景","en":"wide shot, static locked shot, a young woman holding a black umbrella standing alone at an old alley entrance, rain streaks, puddle reflections, neon glow in the distance, low-key night lighting, film grain, masterpiece, best quality, ultra detailed, --ar 16:9"}]}`
+    },
+    {
+      role: 'user',
+      content: `统一风格串：${state.styleEn}
+模板追加词（必须原样包含）：${state.template ? state.template.promptExtra : '无'}
+
+镜头信息：${JSON.stringify((state.shots || []).map(s => ({ no: s.no, cn: s.cn, sizeEn: s.sizeEn, camEn: s.camEn })), null, 0)}`
+    }
+  ];
+}
+
+/* ---------- ⑥ 图生视频提示词 ---------- */
+function pVideo(shots) {
+  return [
+    {
+      role: 'system',
+      content: `你是视频生成提示词专家，熟悉可灵、Runway、Pika 等图生视频模型。
+
+【任务】为每个镜头写图生视频提示词。
+
+【约束】
+1. ★铁律：只描述"镜头怎么动、主体怎么动、时间多久"，绝对不要重复描述画面内容 —— 重复描述画面会导致人物扭曲、画面崩坏
+2. 英文提示词结构：运镜 + 运动幅度 + 稳定性要求 + 时长 + 风格
+3. 运动幅度要克制：用 subtle / gentle / slow 而非 wild / dramatic，除非原文本身激烈
+4. cn 字段写一个 15 字以内的中文简述
+5. ${RULE_JSON}
+
+【输出格式】
+{"prompts":[{"no":1,"cn":"中文简述","en":"english prompt"}]}
+
+【示例】
+输入：[{no:1,camEn:"static locked shot",dur:5}]
+输出：{"prompts":[{"no":1,"cn":"固定镜头，雨丝飘落","en":"static locked shot, camera completely still, subject remains in place, only rain and subtle ambient movement, smooth and stable, no flicker, 5 seconds, cinematic"}]}`
+    },
+    {
+      role: 'user',
+      content: `镜头信息：${JSON.stringify((shots || []).map(s => ({ no: s.no, camEn: s.camEn, dur: s.dur })), null, 0)}`
+    }
+  ];
+}
+
+/* ---------- ③ 世界观设定（第 9 课新增） ---------- */
+function pWorld(state) {
+  return [
+    {
+      role: 'system',
+      content: `你是世界观架构师，为影视与游戏项目搭建设定体系。
+
+【任务】根据小说片段，构建这个世界的基础设定。
+
+【约束】
+1. 必须覆盖四个维度：时代背景、地理环境、社会规则、特殊设定（力量体系 / 科技水平等）
+2. ★ 每一条都必须写明「依据」：原文有线索的写"原文依据：…"，属于合理推演的写"推演：…"
+3. 禁止编造原文不支持的具体地名、人名、年代数字
+4. 每个维度 1-3 条，每条 20-40 字
+5. ${RULE_JSON}
+
+【输出格式】
+{"world":[{"dim":"时代背景","text":"当代南方老城，街区老旧","basis":"原文依据：旧巷口、霓虹"}]}
+
+【示例】
+输入：雨夜，林晚撑着黑伞站在旧巷口，远处霓虹在水洼里碎成一片。
+输出：{"world":[{"dim":"地理环境","text":"南方老城的老旧街区，巷弄狭窄，路面易积水","basis":"原文依据：旧巷口、水洼"},{"dim":"时代背景","text":"有霓虹灯与现代通讯设备的当代城市","basis":"原文依据：霓虹、手机"}]}`
+    },
+    { role: 'user', content: `美术基调：${state.styleCN}\n\n小说片段：\n"""\n${state.raw}\n"""` }
+  ];
+}
+
+/* ---------- ⑤ 剧本与对白（第 9 课新增） ---------- */
+function pScript(state) {
+  return [
+    {
+      role: 'system',
+      content: `你是编剧，把小说改写成标准剧本格式。
+
+【任务】把给定内容改写成可分场景的剧本，包含场景信息、动作描述与对白。
+
+【约束】
+1. 每个场景给出：place（地点）、time（时间）、action（动作描述）、dialogue（对白）
+2. action 写在方括号内，只写"看得见"的动作，不写心理活动
+3. dialogue 格式为「角色：台词」；原文没有对白就写"（无对白）"，★ 绝不编造台词
+4. 地点或时间无法判断时写"不详"，不要瞎猜
+5. 场景数不超过 6 个
+6. ${RULE_JSON}
+
+【输出格式】
+{"scenes":[{"place":"旧巷口","time":"雨夜","action":"[林晚撑着黑伞独自站立]","dialogue":"（无对白）"}]}
+
+【示例】
+输入：雨夜，林晚撑着黑伞站在旧巷口。她低头看了三次手机。
+输出：{"scenes":[{"place":"旧巷口","time":"雨夜","action":"[林晚撑着黑伞站在巷口，低头看手机屏幕]","dialogue":"（无对白）"}]}`
+    },
+    {
+      role: 'user',
+      content: `镜头句子：${JSON.stringify(state.sentences || [], null, 0)}\n\n角色：${(state.characters || []).join('、') || '未识别'}`
+    }
+  ];
+}
+
+
+/* ══════════ templates.js ══════════ */
+// ============================================================
+// templates.js —— 提示词模板市场（第 7 课新增）
+// ------------------------------------------------------------
+// 和 lexicon.js / prompts.js 并列，三个文件各管一件事：
+//   lexicon.js   画面词汇（说什么）
+//   prompts.js   说话方式（怎么说）
+//   templates.js 整体策略（往哪个方向说）
+//
+// 一套模板 = 一组"策略参数"，一键切换整条流水线的倾向：
+//   styleExtra   追加到美术基调里的风格词
+//   promptExtra  追加到每条文生图提示词里的词
+//   durBias      镜头时长偏好：-1 变快（预告片），+1 变慢（纪录片）
+// ============================================================
+
+const TEMPLATES = [
+  {
+    id: 'trailer',
+    name: '电影预告片',
+    desc: '大场面、强对比、快节奏',
+    styleExtra: 'epic scale, dramatic contrast, anamorphic lens flare, blockbuster color grade',
+    promptExtra: 'dramatic composition, epic atmosphere',
+    durBias: -1
+  },
+  {
+    id: 'shorts',
+    name: '短视频快节奏',
+    desc: '主体突出、色彩饱和、节奏紧凑',
+    styleExtra: 'punchy saturated colors, high key lighting, clean uncluttered background',
+    promptExtra: 'eye-catching subject, centered composition, scroll-stopping visual',
+    durBias: -1
+  },
+  {
+    id: 'guofeng',
+    name: '国风 MV',
+    desc: '水墨质感、留白意境、舒缓',
+    styleExtra: 'ink wash texture, misty atmosphere, soft diffused light, traditional chinese palette',
+    promptExtra: 'poetic atmosphere, negative space, elegant composition',
+    durBias: 1
+  },
+  {
+    id: 'doc',
+    name: '纪录片',
+    desc: '自然光、手持感、真实克制',
+    styleExtra: 'natural available light, handheld realism, muted documentary color grade',
+    promptExtra: 'candid realistic moment, unposed, observational',
+    durBias: 1
+  }
+];
+
+
+/* ══════════ llm.js ══════════ */
+// ============================================================
+// llm.js —— 与真实大模型通信的唯一出口
+// ------------------------------------------------------------
+// ★ 安全铁律：这个文件里绝对不能出现 API Key。
+//   前端代码是公开的（F12 全看得见），Key 写在这里 = 送给所有人。
+//
+// ★ 第 8 课修订：把"声称的容错"变成"真实的容错"
+//   1. 真超时：用 AbortController 硬性掐断，不再无限等待
+//   2. 说人话：把上游错误码翻译成中文原因（余额不足 / 密钥无效 / 限流 / 超时）
+//   3. 不当成功：任何失败都带回明确原因，由界面显示出来
+// ============================================================
+
+let available = null;   // null = 还没探测过；true / false = 已确认
+let modelName = '';
+let accessCode = '';    // 服务器共享模式：服务提供方给你的访问码
+
+/* ---------- BYOK：用户自带 API（长期方案，优先于共享访问码） ----------
+ * Key 只放在当前标签页的 sessionStorage：
+ *   - 不写进网页代码
+ *   - 不发给我们的服务器
+ *   - 关闭标签页后自动消失
+ * 前提：用户填写的接口是 OpenAI 兼容格式，且服务商允许浏览器跨域调用。
+ */
+const BYOK_STORE = 'nf_byok_v1';
+let byok = loadByok();
+
+function loadByok() {
+  try {
+    if (typeof sessionStorage === 'undefined') return {};
+    const raw = sessionStorage.getItem(BYOK_STORE);
+    return raw ? JSON.parse(raw) : {};
+  } catch { return {}; }
+}
+function persistByok() {
+  try {
+    if (typeof sessionStorage === 'undefined') return;
+    if (hasByokConfig()) sessionStorage.setItem(BYOK_STORE, JSON.stringify(byok));
+    else sessionStorage.removeItem(BYOK_STORE);
+  } catch { /* 隐私模式下不可写：本次会话内仍可用 */ }
+}
+function hasByokConfig() {
+  return Boolean(byok && byok.apiKey && byok.baseUrl && byok.model);
+}
+function getByokConfig() {
+  return {
+    apiKey: byok.apiKey || '',
+    baseUrl: byok.baseUrl || '',
+    model: byok.model || '',
+    configured: hasByokConfig()
+  };
+}
+function setByokConfig({ apiKey, baseUrl, model }) {
+  byok = {
+    apiKey: String(apiKey || '').trim(),
+    baseUrl: String(baseUrl || '').trim().replace(/\/+$/, ''),
+    model: String(model || '').trim()
+  };
+  persistByok();
+  available = null;
+  modelName = '';
+  return hasByokConfig();
+}
+function clearByokConfig() {
+  byok = {};
+  try { if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(BYOK_STORE); } catch {}
+  available = null;
+  modelName = '';
+}
+
+// 由页面入口调用：设置访问码（改了要重新 checkAI 才能刷新徽章）
+function setAccessCode(code) { accessCode = String(code || '').trim(); }
+function getAccessCode() { return accessCode; }
+// 所有请求都带上访问码；本机自用没设码时不带，行为与以前完全一致
+function headersWithCode(extra) {
+  return Object.assign({}, extra || {}, accessCode ? { 'X-Access-Code': accessCode } : {});
+}
+
+function chatEndpoint(baseUrl) {
+  const b = String(baseUrl || '').trim().replace(/\/+$/, '');
+  if (!b) return '';
+  return /\/chat\/completions$/i.test(b) ? b : `${b}/chat/completions`;
+}
+
+// 用户自带 API：优先浏览器直连 OpenAPI 兼容接口，不经我们的服务器
+async function askByokDirect(messages, temperature, timeoutMs) {
+  if (!hasByokConfig()) return { ok: false, reason: 'BYOK_NOT_CONFIGURED' };
+  const endpoint = chatEndpoint(byok.baseUrl);
+  if (!endpoint) return { ok: false, reason: '请填写正确的接口地址 Base URL' };
+
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const key = byok.apiKey.replace(/^Bearer\s+/i, '');
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${key}`
+      },
+      body: JSON.stringify({
+        model: byok.model,
+        messages,
+        temperature: temperature ?? 0.7,
+        stream: false
+      }),
+      signal: ctrl.signal
+    });
+
+    let data = null;
+    try { data = await res.json(); } catch {}
+    if (!res.ok) {
+      const msg = data?.error?.message || data?.message || `上游返回 ${res.status}`;
+      return { ok: false, reason: mapError(msg) };
+    }
+    const content = String(data?.choices?.[0]?.message?.content || '').trim();
+    if (!content) return { ok: false, reason: 'AI 返回内容为空' };
+    return { ok: true, content };
+  } catch (e) {
+    if (e && e.name === 'AbortError') {
+      return { ok: false, reason: `AI 响应超时（超过 ${timeoutMs / 1000} 秒）` };
+    }
+    return { ok: false, reason: mapError(e?.message || e) };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// CORS 兜底：直连失败时，通过当前网站的 /api/generate-byok 临时转发
+// 服务器只在本次请求内存中使用用户 Key，不保存、不打印、不回传
+async function askByokProxy(messages, temperature, timeoutMs) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await tryFetch('/api/generate-byok', {
+      method: 'POST',
+      headers: headersWithCode({
+        'Content-Type': 'application/json',
+        'X-LLM-API-Key': byok.apiKey.replace(/^Bearer\s+/i, ''),
+        'X-LLM-Base-URL': byok.baseUrl,
+        'X-LLM-Model': byok.model
+      }),
+      body: JSON.stringify({ messages, temperature }),
+      signal: ctrl.signal
+    });
+    if (!res) return { ok: false, reason: '未连接到本地服务器' };
+    if (res.status === 404) return { ok: false, reason: 'NO_BYOK_PROXY' };
+
+    let data = null;
+    try { data = await res.json(); } catch {}
+    if (!res.ok || !data?.ok) return { ok: false, reason: mapError(data?.error) };
+    const content = String(data.content || '').trim();
+    if (!content) return { ok: false, reason: 'AI 返回内容为空' };
+    return { ok: true, content };
+  } catch (e) {
+    if (e && e.name === 'AbortError') {
+      return { ok: false, reason: `AI 响应超时（超过 ${timeoutMs / 1000} 秒）` };
+    }
+    return { ok: false, reason: mapError(e?.message || e) };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function askByok(messages, temperature, timeoutMs) {
+  if (!hasByokConfig()) return { ok: false, reason: 'BYOK_NOT_CONFIGURED' };
+
+  const direct = await askByokDirect(messages, temperature, timeoutMs);
+  if (direct.ok) return direct;
+
+  // 只有 CORS / 网络类错误才走代理；密钥、余额、模型名等错误直接返回，避免重复扣费/混淆原因
+  if (/浏览器无法直连|CORS|NetworkError|Failed to fetch|fetch failed/i.test(direct.reason)) {
+    const proxied = await askByokProxy(messages, temperature, timeoutMs);
+    if (proxied.ok) return proxied;
+    if (!/NO_BYOK_PROXY|404|找不到文件|NOT_CONFIGURED/i.test(proxied.reason)) return proxied;
+  }
+  return direct;
+}
+
+// 给设置面板用：发一条极短消息验证 Key / Base URL / Model / CORS 是否打通
+async function testByokConnection(timeoutMs = 12000) {
+  if (!hasByokConfig()) return { ok: false, reason: '请先填写 API Key、Base URL 和模型名' };
+  return askByok([{ role: 'user', content: '请只回复 OK。' }], 0, timeoutMs);
+}
+
+// 单机版（直接双击打开的 file:// 页面）没有同源服务器，
+// 所以依次尝试：① 当前站点（正常服务器模式）② 本机 8000 端口（服务器在后台跑着）
+// 两个都连不上就走本地规则引擎 —— 功能一个不少，只是不调用大模型
+const API_BASES = ['', 'http://localhost:8000'];
+
+async function tryFetch(path, options) {
+  let lastBad = null;   // 服务器有响应但状态不对（如 500）：带回给调用方看具体错误
+  for (const base of API_BASES) {
+    try {
+      const r = await fetch(base + path, options);
+      if (r.ok) return r;
+      lastBad = r;
+    } catch (e) {
+      // ★ 超时（AbortController 掐断）必须如实上抛，让调用方报「响应超时」；
+      //   不能混进「连不上服务器」里（实测抓到的误报 bug：长提示词生成超 20 秒时，
+      //   曾被错报成「未连接到本地服务器」，误导排错方向）
+      if (e && e.name === 'AbortError') throw e;
+      /* 其他网络错误：换下一个地址再试 */
+    }
+  }
+  return lastBad;   // 有响应就带回，没有才返回 null（null = 真的没连上）
+}
+
+// 启动时判断 AI 模式：用户自带 API 优先；没配才走服务器共享模式
+async function checkAI() {
+  if (hasByokConfig()) {
+    available = true;
+    modelName = byok.model;
+    return {
+      available: true,
+      model: modelName,
+      mode: 'byok',
+      needsCode: false,
+      reason: '已启用用户自带 API（Key 仅保存在当前标签页）'
+    };
+  }
+
+  try {
+    const res = await tryFetch('/api/status', { headers: headersWithCode() });
+    if (!res || !res.ok) {
+      available = false;
+      return { available: false, model: '', mode: 'server', reason: '未检测到本地服务器，当前使用本地规则引擎' };
+    }
+    const d = await res.json();
+    // 服务端要求访问码但本机没填 → 不要假装在 AI 模式，给出明确指引
+    if (d.needsCode && !accessCode) {
+      available = false;
+      return {
+        available: false,
+        model: '',
+        mode: 'server',
+        reason: '需要访问码，或点右上角「API 设置」填入你自己的 AI 接口'
+      };
+    }
+    available = !!d.available;
+    modelName = d.model || '';
+    return {
+      available,
+      model: modelName,
+      mode: 'server',
+      needsCode: !!d.needsCode,
+      reason: d.reason || ''
+    };
+  } catch {
+    available = false;
+    return { available: false, model: '', mode: 'server', reason: '连不上本地服务器（也可点「API 设置」用自己的接口）' };
+  }
+}
+
+function isAIOn() { return available === true; }
+function aiModel() { return modelName; }
+
+// 把上游返回的错误翻译成用户看得懂的话
+function mapError(err) {
+  if (!err) return 'AI 返回内容为空';
+  const s = String(err);
+  if (s === 'BYOK_NOT_CONFIGURED')                return '未填写自带 API 配置（点右上角「API 设置」）';
+  if (s === 'NO_BYOK_PROXY')                      return '当前服务器未开启自带 API 代理（需更新 server.js）';
+  if (s === 'NOT_CONFIGURED')                     return '未配置密钥';
+  if (s === 'ACCESS_CODE_INVALID' || s === 'NEED_ACCESS_CODE') return '访问码不正确或未填写（点右上角「使用说明」输入）';
+  if (s === 'RATE_LIMITED')                       return '请求太频繁，请稍后再试（每 IP 有次数限制）';
+  if (/failed to fetch|fetch failed|networkerror|load failed|cors/i.test(s)) {
+    return '浏览器无法直连该接口（CORS/网络限制），请换 OpenAI 兼容接口或用本地代理';
+  }
+  if (/insufficient balance|余额/i.test(s))        return '账户余额不足';
+  if (/incorrect|invalid|unauthorized|authentication|401/i.test(s)) return '密钥无效或已失效';
+  if (/rate|limit|429/i.test(s))                  return '请求过于频繁，被限流';
+  if (/timeout|timed out/i.test(s))               return 'AI 响应超时';
+  if (/model|not found|404/i.test(s))             return '接口地址或模型名不正确（检查 Base URL / Model）';
+  return `AI 调用失败（${s}）`;
+}
+
+/**
+ * 发一次对话请求。
+ * @returns { ok:true, content } 或 { ok:false, reason } —— 失败一定带原因，绝不静默
+ */
+async function askAI(messages, temperature = 0.7, timeoutMs = 60000) {
+  // 用户自带 API 优先：直接打用户自己的接口，不经共享服务器、不花服务方额度
+  if (hasByokConfig()) return askByok(messages, temperature, timeoutMs);
+
+  if (available === false) return { ok: false, reason: '未启用 AI' };
+
+  const ctrl = new AbortController();
+  // ★ 超时控制：到点直接掐断请求，避免页面一直转圈
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+
+  try {
+    const res = await tryFetch('/api/generate', {
+      method: 'POST',
+      headers: headersWithCode({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ messages, temperature }),
+      signal: ctrl.signal
+    });
+    if (!res) return { ok: false, reason: '未连接到本地服务器' };
+    const data = await res.json();
+
+    if (!res.ok || !data.ok) return { ok: false, reason: mapError(data?.error) };
+    const content = (data.content || '').trim();
+    if (!content) return { ok: false, reason: 'AI 返回内容为空' };
+
+    return { ok: true, content };
+  } catch (e) {
+    if (e.name === 'AbortError') {
+      return { ok: false, reason: `AI 响应超时（超过 ${timeoutMs / 1000} 秒）` };
+    }
+    return { ok: false, reason: `网络请求失败（${e?.message || e}）` };
+  } finally {
+    clearTimeout(timer);   // 无论成败都要清掉定时器，否则会内存泄漏
+  }
+}
+
+// 大模型经常把 JSON 包在 ```json ... ``` 里，还可能前后带解释文字，需要剥干净
+function cleanJson(text) {
+  if (!text) return '';
+  let s = String(text).trim();
+  const m = s.match(/```(?:json)?\s*([\s\S]*?)```/);
+  if (m) s = m[1].trim();
+  const a = s.indexOf('{'), b = s.lastIndexOf('}');
+  if (a >= 0 && b > a) s = s.slice(a, b + 1);
+  return s;
+}
+
+/**
+ * aiStep —— "AI 优先 + 规则兜底"的统一执行器
+ *
+ * 新增：state 与 srcKey 用于把「这一步是谁算的、为什么失败」写回 state，
+ *       界面才能显示明确原因，而不是悄悄降级。
+ */
+async function aiStep({ buildPrompt, apply, fallback, temperature, state, srcKey }) {
+  // 统一登记结果：src = 'ai' | 'rule'，fail = 失败原因（成功则为空）
+  const done = (src, fail) => {
+    if (state && srcKey) {
+      state[srcKey] = src;
+      state[srcKey + 'Fail'] = fail || '';
+    }
+    return src;
+  };
+
+  if (!isAIOn()) {
+    fallback();
+    return done('rule', '未启用 AI（未配置密钥或服务器未连接）');
+  }
+
+  // 结构化拆解任务用较低 temperature，减少模型自由发挥导致的 JSON 格式错误
+  const r = await askAI(buildPrompt(), temperature ?? 0.2);
+
+  if (!r.ok) {                       // 超时 / 余额 / 密钥 / 网络 —— 都有明确原因
+    fallback();
+    return done('rule', `${r.reason}，已改用本地规则`);
+  }
+
+  const raw = String(r.content || '').replace(/\s+/g, ' ').slice(0, 160);
+  try {
+    const data = JSON.parse(cleanJson(r.content));
+    if (apply(data) !== false) return done('ai', '');
+    fallback();                      // 返回了，但字段不合约定
+    return done('rule', `AI 返回内容不合约定（缺少必要字段），已改用本地规则；原文：${raw}`);
+  } catch {
+    fallback();                      // 返回了，但不是合法 JSON
+    return done('rule', `AI 返回的不是合法 JSON，已改用本地规则；原文：${raw}`);
+  }
+}
+
+
+/* ══════════ engine.js ══════════ */
+// ============================================================
+// engine.js —— 算法层（纯逻辑，不碰页面）
+// ------------------------------------------------------------
+// 第 5 课升级：每个工位现在都是「AI 优先 + 本地规则兜底」。
+//   - 配了 API Key  → 走大模型，卡片上显示 ✨ AI 生成
+//   - 没配 / 调用失败 / 返回乱码 → 自动切回本地规则，显示 ⚙️ 本地规则
+// 这样保证作品在任何环境下都不会白屏。
+// ============================================================
+
+// $ 是"按 id 抓元素"的简写（名字习惯源自 jQuery）
+const $ = id => document.getElementById(id);
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));     // 暂停函数
+
+// HTML 转义：把 < > 等符号变成安全字符，防止用户输入破坏页面结构（安全意识）
+const esc = s => String(s).replace(/[&<>"]/g,
+  c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+
+/* ============================================================
+   2. 核心算法：文本分析（本地规则部分，永远可用）
+   ============================================================ */
+
+// 切句子：按中文标点切分
+function splitSentences(text) {
+  return text
+    .split(/[。！？!?；;\n]+/)
+    .map(s => s.trim())
+    .filter(s => s.length >= 2);
+}
+
+// 从规则集命中关键词（P0 已升级为打分引擎：reScoreRules，见 ruleEngine.js）
+// 旧的字面 includes 版 matchLex 已删除 —— 它会把「上海」误判成海、让高频词平权
+
+// 提取人物：找出"XX说/XX转身"这种「名字+动作」结构
+function extractCharacters(text) {
+  const names = [];
+  const re = /([一-龥]{2,3})(?=说|道|问道|答道|低声|喊道|笑了|转身|抬手|握紧|勒马|拔出|深吸|低头|站起)/g;
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    if (!names.includes(m[1])) names.push(m[1]);
+  }
+  // 一个都没抓到 → 用代词兜底，保证流水线不中断
+  if (!names.length) {
+    if (/她/.test(text)) names.push('她（女主）');
+    else if (/他/.test(text)) names.push('他（男主）');
+    else names.push('主角');
+  }
+  return names.slice(0, 4);
+}
+
+// 提取台词：抓引号里的内容
+function extractLines(text) {
+  const re = /[""「」『』]([^""「」『』]{1,60})[""「」『』]/g;
+  const out = []; let m;
+  while ((m = re.exec(text)) !== null) out.push(m[1]);
+  return out;
+}
+
+// 决定第 i 个镜头用什么景别：开场远景建立 → 中间中近景 → 结尾拉远收束
+function pickShotSize(i, total) {
+  if (i === 0) return SHOT_SIZES[0];              // 大远景：建立环境
+  if (i === total - 1 && total > 2) return SHOT_SIZES[1]; // 远景：收尾
+  const mid = [SHOT_SIZES[3], SHOT_SIZES[4], SHOT_SIZES[5], SHOT_SIZES[2]];
+  return mid[(i - 1) % mid.length];
+}
+
+// 决定运镜：按句子里动作规则的得分取最高（教过的词权重更高；「看」这类泛词权重最低）
+function pickCamera(sentence, i) {
+  const hits = reScoreRules(sentence, 'action', rulesForDim('action'));
+  if (hits.length) return { key: hits[0].words[0], en: hits[0].out };
+  const dft = [
+    { key:'推进', en:'slow push in' },
+    { key:'固定', en:'static locked shot' },
+    { key:'横摇', en:'slow pan left to right' },
+    { key:'跟拍', en:'smooth follow shot' },
+  ];
+  return dft[i % dft.length];
+}
+
+// 把单个中文关键词翻译成英文画面描述（打分引擎版：具体词优先、教过的词优先；找不到返回空串）
+function lexToEn(key, dim) {
+  return reTagToEn(key, dim, rulesForDim(dim));
+}
+
+// 小徽章：标出这一步是 AI 算的还是本地规则算的
+// 小徽章：标出这一步是 AI 算的还是本地规则算的；
+// 如果是降级，必须把原因一起显示出来 —— 失败不能悄悄过去
+const srcBadge = (src, reason) =>
+  (src === 'ai'
+    ? '<span class="tag tag-ai">✨ AI 生成</span>'
+    : '<span class="tag">⚙️ 本地规则</span>')
+  + (reason ? `<span class="tag tag-warn">⚠ ${esc(reason)}</span>` : '');
+
+// 按模板的节奏偏好微调镜头时长：预告片偏快(-1)，纪录片偏慢(+1)
+function biasDur(dur, tpl) {
+  const bias = (tpl && tpl.durBias) || 0;
+  return Math.min(8, Math.max(1, dur + bias));
+}
+
+/* ============================================================
+   3. 六个工位函数
+   ------------------------------------------------------------
+   每个函数的统一套路：
+     1. 调 aiStep：先试 AI，失败自动执行 fallback（本地规则）
+     2. 用 state 里的数据拼出一张卡片返回
+   ============================================================ */
+
+// ① 文本拆解
+async function step1(state) {
+  await aiStep({ state, srcKey: 'src1',
+    buildPrompt: () => pSplit(state.raw),
+    apply: d => {
+      // 校验不通过就 return false，aiStep 会自动改走 fallback
+      if (!Array.isArray(d.sentences) || !d.sentences.length) return false;
+      state.sentences   = d.sentences.slice(0, 8);
+      state.sceneTags   = (d.scene   || []).slice(0, 5);
+      state.emotionTags = (d.emotion || []).slice(0, 5);
+      // 中文关键词 → 词典里的英文画面描述
+      state.sceneEn   = state.sceneTags.map(k => lexToEn(k, 'scene')).filter(Boolean);
+      state.emotionEn = state.emotionTags.map(k => lexToEn(k, 'emotion')).filter(Boolean);
+      if (!state.emotionEn.length) state.emotionEn = ['neutral mood, natural lighting'];
+      return true;
+    },
+    fallback: () => {
+      const sents = splitSentences(state.raw);
+      // 打分制：按权重×位置排序，场景取前3、情绪取前2（方案第五节：维度内取前N）
+      const sceneHits = reScoreRules(state.raw, 'scene', rulesForDim('scene')).slice(0, 3);
+      const emoHits = reScoreRules(state.raw, 'emotion', rulesForDim('emotion')).slice(0, 2);
+      state.sentences   = sents.slice(0, 8);
+      state.sceneTags   = sceneHits.map(h => h.words[0]);
+      state.emotionTags = emoHits.map(h => h.words[0]);
+      state.sceneEn     = sceneHits.map(h => h.out);
+      state.emotionEn   = emoHits.length ? emoHits.map(h => h.out) : ['neutral mood, natural lighting'];
+    }
+  });
+
+  const tags = [...state.sceneTags, ...state.emotionTags];
+  return {
+    index: '01',
+    title: '文本拆解',
+    body: `${srcBadge(state.src1, state.src1Fail)}<br><b>镜头数：</b>${state.sentences.length} 个　<b>场景元素：</b>${state.sceneTags.join('、') || '（未识别，可手动补充）'}<br>
+           <b>情绪基调：</b>${state.emotionTags.join('、') || '中性'}`,
+    tags: tags.length ? tags : ['无关键词'],
+    prompt: state.sentences.map((s, i) => `镜头${i + 1}｜${s}`).join('\n'),
+  };
+}
+
+// ② 美术基调
+async function step2(state) {
+  await aiStep({ state, srcKey: 'src2',
+    buildPrompt: () => pStyle(state),
+    apply: d => {
+      if (!d.styleEn || typeof d.styleEn !== 'string') return false;
+      state.styleEn = [d.styleEn.trim(), state.template ? state.template.styleExtra : ''].filter(Boolean).join(', ');
+      return true;
+    },
+    // 本地规则：把画面元素 + 情绪拼成"总风格串"，后面所有提示词都会引用它
+    fallback: () => {
+      state.styleEn = [
+        state.styleBase,
+        ...state.sceneEn.slice(0, 3),
+        ...state.emotionEn.slice(0, 1),
+        ...taughtStyleHits(state.raw),   // 教过的其他类别词（题材/人物/叙事…命中原文时并入整体风格）
+        state.template ? state.template.styleExtra : ''
+      ].filter(Boolean).join(', ');
+    }
+  });
+
+  return {
+    index: '02',
+    title: '美术基调',
+    body: `${srcBadge(state.src2, state.src2Fail)}<br><b>风格：</b>${esc(state.styleCN)}<br><b>画幅：</b>16:9 宽银幕　<b>色调：</b>${state.emotionEn[0]}`,
+    tags: [state.styleCN, '16:9', '35mm'],
+    prompt: `[英文风格串 · 后续所有画面的基础]\n${state.styleEn}\n\n[通用画质后缀]\n${QUALITY_EN}\n\n[负向提示词 Negative Prompt]\n${NEGATIVE_EN}`,
+  };
+}
+
+// 世界观列表渲染：每条都必须带上"依据"，方便核验来源
+const worldList = list => list.map(w =>
+  `<div style="margin:5px 0"><b>${esc(w.dim)}：</b>${esc(w.text)}<br>`
+  + `<span style="color:#8a8578;font-size:12px">${esc(w.basis)}</span></div>`
+).join('');
+
+// ③ 世界观设定
+async function step3(state) {
+  await aiStep({
+    state, srcKey: 'src3',
+    buildPrompt: () => pWorld(state),
+    apply: d => {
+      if (!Array.isArray(d.world) || !d.world.length) return false;
+      state.world = d.world.slice(0, 12).map(w => ({
+        dim: w.dim || '设定',
+        text: w.text || '',
+        basis: w.basis || '（模型未标注依据）'
+      }));
+      return true;
+    },
+    // 本地规则：从场景规则反推，并按置信度如实标注依据 —— 没有依据就写"无"
+    fallback: () => {
+      const hits = reScoreRules(state.raw, 'scene', rulesForDim('scene')).slice(0, 4);
+      state.world = hits.length
+        ? hits.map(h => ({
+            dim: '环境',
+            text: h.words.join('、'),
+            basis: h.tier === 'strong'
+              ? `原文依据：命中场景词「${h.words.join('」「')}」`
+              : `推演：弱信号「${h.words[0]}」（画面描述为词典联想）`
+          }))
+        : [{ dim: '环境', text: '未识别到明确设定', basis: '依据：无（原文未命中任何场景词）' }];
+    }
+  });
+
+  return {
+    index: '03',
+    title: '世界观设定',
+    body: `${srcBadge(state.src3, state.src3Fail)}<br>${worldList(state.world)}`,
+    tags: state.world.map(w => w.dim),
+    prompt: state.world.map(w => `【${w.dim}】${w.text}\n依据：${w.basis}`).join('\n\n'),
+  };
+}
+
+// ④ 角色设定
+async function step4(state) {
+  await aiStep({ state, srcKey: 'src4',
+    buildPrompt: () => pCharacter(state.raw),
+    apply: d => {
+      if (!Array.isArray(d.characters) || !d.characters.length) return false;
+      state.characters = d.characters.map(c => c.name).slice(0, 4);
+      state.charEn = d.characters.map(c => ({
+        name: c.name,
+        en: `${c.en}, consistent appearance, ${state.styleBase}`
+      }));
+      return true;
+    },
+    fallback: () => {
+      state.characters = extractCharacters(state.raw);
+      state.charEn = state.characters.map((name, i) => ({
+        name,
+        en: `${name}, ${i === 0 ? 'protagonist, center of frame' : 'supporting character'}, detailed face, expressive eyes, consistent appearance, ${state.styleBase}`
+      }));
+    }
+  });
+
+  return {
+    index: '04',
+    title: '角色设定',
+    body: `${srcBadge(state.src4, state.src4Fail)}<br><b>识别到 ${state.charEn.length} 个角色：</b>${state.charEn.map(c => esc(c.name)).join('、')}<br>
+           <span style="color:#8a8578;font-size:12px">提示：真实项目里应补充年龄、服装、性格，角色一致性才稳。</span>`,
+    tags: state.characters,
+    prompt: state.charEn.map(c => `【${c.name}】character sheet, front view, full body\n${c.en}\n${QUALITY_EN}`).join('\n\n'),
+  };
+}
+
+// ⑤ 剧本与对白
+async function step5(state) {
+  await aiStep({
+    state, srcKey: 'src5',
+    buildPrompt: () => pScript(state),
+    apply: d => {
+      if (!Array.isArray(d.scenes) || !d.scenes.length) return false;
+      state.scenes = d.scenes.slice(0, 6).map((s, i) => ({
+        no: i + 1,
+        place: s.place || '不详',
+        time: s.time || '不详',
+        action: s.action || '',
+        dialogue: s.dialogue || '（无对白）'
+      }));
+      return true;
+    },
+    // 本地规则：把镜头句子包装成剧本格式，原文没有台词就如实写"（无对白）"
+    fallback: () => {
+      const lines = extractLines(state.raw);
+      state.scenes = (state.sentences || []).slice(0, 6).map((s, i) => ({
+        no: i + 1,
+        place: '不详',
+        time: '不详',
+        action: `[${s}]`,
+        dialogue: lines[i] ? `${(state.characters || [])[0] || '角色'}：${lines[i]}` : '（无对白）'
+      }));
+    }
+  });
+
+  return {
+    index: '05',
+    title: '剧本与对白',
+    body: `${srcBadge(state.src5, state.src5Fail)}<br>共 <b>${state.scenes.length}</b> 个场景`,
+    tags: state.scenes.map(s => `场景${s.no}`),
+    prompt: state.scenes.map(s =>
+      `场景${s.no}｜${s.place}｜${s.time}\n${s.action}\n${s.dialogue}`
+    ).join('\n\n'),
+  };
+}
+
+// ⑥ 分镜脚本
+async function step6(state) {
+  await aiStep({ state, srcKey: 'src6',
+    buildPrompt: () => pStoryboard(state.sentences),
+    apply: d => {
+      if (!Array.isArray(d.shots) || !d.shots.length) return false;
+      state.shots = d.shots.slice(0, 8).map((s, i) => ({
+        no: i + 1,
+        cn: s.cn || state.sentences[i] || '',
+        size: s.size || '中景',
+        sizeEn: s.sizeEn || 'medium shot',
+        cam: s.cam || '推进',
+        camEn: s.camEn || 'slow push in',
+        dur: biasDur(Number(s.dur) || 4, state.template),   // 按模板节奏偏好微调
+        line: s.line || '（无台词，环境声）'
+      }));
+      return true;
+    },
+    fallback: () => {
+      const lines = extractLines(state.raw);
+      state.shots = state.sentences.map((s, i) => {
+        const size = pickShotSize(i, state.sentences.length);
+        const cam = pickCamera(s, i);
+        const dur = biasDur(size.cn === '特写' ? 3 : (size.cn === '大远景' ? 5 : 4), state.template);
+        return {
+          no: i + 1, cn: s,
+          size: size.cn, sizeEn: size.en,
+          cam: cam.key, camEn: cam.en,
+          dur, line: lines[i] || '（无台词，环境声）'
+        };
+      });
+    }
+  });
+
+  return {
+    index: '06',
+    title: '分镜脚本',
+    body: `${srcBadge(state.src6, state.src6Fail)}<br>共 <b>${state.shots.length}</b> 个镜头，总时长约 <b>${state.shots.reduce((a, b) => a + b.dur, 0)}</b> 秒`,
+    tags: state.shots.map(s => `${s.no}.${s.size}`),
+    prompt: state.shots.map(s =>
+      `镜头 ${s.no}｜景别 ${s.size}｜运镜 ${s.cam}｜${s.dur}s\n画面：${s.cn}\n台词：${s.line}`
+    ).join('\n\n'),
+  };
+}
+
+// ⑦ 文生图提示词
+async function step7(state) {
+  await aiStep({ state, srcKey: 'src7',
+    buildPrompt: () => pImage(state),
+    apply: d => {
+      if (!Array.isArray(d.prompts) || !d.prompts.length) return false;
+      state.imagePrompts = d.prompts.map((p, i) => ({
+        no: Number(p.no) || i + 1,
+        cn: p.cn || '',
+        // 追加模板专属词（如"eye-catching subject"）
+        en: [p.en || '', state.template ? state.template.promptExtra : ''].filter(Boolean).join(', ')
+      }));
+      return true;
+    },
+    fallback: () => {
+      state.imagePrompts = state.shots.map(s => ({
+        no: s.no,
+        cn: `${s.size}，${s.cam}。${s.cn}`,
+        en: `${s.sizeEn}, ${s.camEn}, ${s.cn.replace(/[，。、]/g, ' ').trim()}, ${state.styleEn}, ${state.template ? state.template.promptExtra + ', ' : ''}${QUALITY_EN}, --ar 16:9`
+      }));
+    }
+  });
+
+  return {
+    index: '07',
+    title: '文生图提示词',
+    body: `${srcBadge(state.src7, state.src7Fail)}<br>每个镜头一条，可直接投喂给 Midjourney / Stable Diffusion / 即梦。<br>
+           <span style="color:#8a8578;font-size:12px">结构 = 景别 + 运镜 + 主体动作 + 风格 + 画质 + 画幅</span>`,
+    tags: state.imagePrompts.map(p => `镜头${p.no}`),
+    prompt: state.imagePrompts.map(p => `【镜头 ${p.no}】\n中文：${p.cn}\nEN：${p.en}`).join('\n\n'),
+  };
+}
+
+// ⑧ 图生视频提示词
+async function step8(state) {
+  await aiStep({ state, srcKey: 'src8',
+    buildPrompt: () => pVideo(state.shots),
+    apply: d => {
+      if (!Array.isArray(d.prompts) || !d.prompts.length) return false;
+      state.videoPrompts = d.prompts.map((p, i) => ({
+        no: Number(p.no) || i + 1,
+        cn: p.cn || '',
+        en: p.en || ''
+      }));
+      return true;
+    },
+    fallback: () => {
+      state.videoPrompts = state.shots.map(s => ({
+        no: s.no,
+        cn: `${s.cam}，主体保持清晰，画面自然运动，${s.dur} 秒`,
+        en: `${s.camEn}, subject stays in frame, natural motion, smooth and stable, ${s.dur} seconds, cinematic, ${state.styleBase}`
+      }));
+    }
+  });
+
+  return {
+    index: '08',
+    title: '图生视频提示词',
+    body: `${srcBadge(state.src8, state.src8Fail)}<br>投喂给可灵 / Runway / Pika。<b>关键：视频提示词只写"动什么"，不要重复画面内容</b>，否则画面会乱变形。`,
+    tags: state.videoPrompts.map(p => `镜头${p.no}`),
+    prompt: state.videoPrompts.map(p => `【镜头 ${p.no}】\n中文：${p.cn}\nEN：${p.en}\nNegative：no flicker, no morphing, no warp, keep consistent`).join('\n\n'),
+  };
+}
+
+
+/* ══════════ ui.js ══════════ */
+// ============================================================
+// ui.js —— 界面层（只负责"把数据画出来"）
+// ------------------------------------------------------------
+// type=module 的脚本自带 defer 效果：执行时 DOM 已就绪，
+// 所以可以直接在顶层绑定事件。
+// ============================================================
+/* ============================================================
+   4. 渲染 & 流水线控制
+   ============================================================ */
+const resultList = $('resultList');
+const emptyState = $('emptyState');
+const exportBar = $('exportBar');
+const stages = [...document.querySelectorAll('.stage')];
+
+// 把一张卡片数据变成 HTML 塞进页面
+// 卡片内部 HTML 抽成独立函数 —— 新增和"单步重跑"都要复用它
+function cardHtml(card) {
+  const tagsHtml = (card.tags || []).map(t => `<span class="tag">${esc(t)}</span>`).join('');
+  return `
+    <div class="card-head">
+      <span class="card-index">${card.index}</span>
+      <span class="card-title">${esc(card.title)}</span>
+      <button class="btn-copy" data-copy="${esc(card.prompt)}">复制</button>
+      <button class="btn-copy btn-rerun">重跑此步</button>
+    </div>
+    <div class="card-body">${card.body}</div>
+    ${tagsHtml ? `<div style="margin-top:10px">${tagsHtml}</div>` : ''}
+    <div class="prompt-box">${esc(card.prompt)}</div>
+  `;
+}
+
+function addCard(card) {
+  emptyState.hidden = true;
+  const div = document.createElement('div');
+  div.className = 'card';
+  div.dataset.seg = card.seg || '';    // 批量模式：这张卡片属于第几段
+  div.dataset.step = card.step || '';  // 工位号：单步重跑时用来定位
+  div.innerHTML = cardHtml(card);
+  resultList.appendChild(div);
+}
+
+// 单步重跑：原地替换某张卡片的内容，其余卡片不动
+function updateCard(step, seg, card) {
+  const el = resultList.querySelector(`.card[data-step="${step}"][data-seg="${seg}"]`);
+  if (!el) return false;
+  el.innerHTML = cardHtml(card);
+  return true;
+}
+
+function setStage(n, cls) {
+  const el = stages[n - 1];
+  el.classList.remove('is-running');
+  if (cls) el.classList.add(cls);
+}
+
+/* ---- 提示词工坊（第 4 课新增） ---- */
+const workshop = $('workshop');
+const wsList = $('wsList');
+let lastFocused = null;   // 记住用户最后点过的输入框，插入时往它里面插
+
+// 把工位⑤⑥生成的提示词渲染成可编辑列表
+function renderWorkshop(state) {
+  const rows = [];
+  state.imagePrompts.forEach(p => rows.push({
+    stage: '07', group: '文生图', no: p.no, cn: p.cn, en: p.en, suffix: '', seg: p.seg
+  }));
+  state.videoPrompts.forEach(p => rows.push({
+    stage: '08', group: '图生视频', no: p.no, cn: p.cn, en: p.en, seg: p.seg,
+    suffix: '\nNegative：no flicker, no morphing, no warp, keep consistent'
+  }));
+
+  wsList.innerHTML = rows.map(r => `
+    <div class="ws-item">
+      <div class="ws-item-head">
+        <span class="ws-badge">${r.seg ? '第' + r.seg + '段 · ' : ''}${r.group} · 镜头 ${r.no}</span>
+        <button class="btn-copy">复制</button>
+      </div>
+      <div class="ws-cn">中文：${esc(r.cn)}</div>
+      <textarea class="ws-ta" rows="3"
+        data-stage="${r.stage}" data-no="${r.no}" data-seg="${r.seg || ''}"
+        data-cn="${esc(r.cn)}" data-suffix="${esc(r.suffix)}">${esc(r.en)}</textarea>
+    </div>
+  `).join('');
+
+  workshop.hidden = false;
+  lastFocused = null;
+}
+
+// 在光标位置插入文本（核心：靠 selectionStart / selectionEnd 拿到光标位置）
+function insertAtCursor(text) {
+  const ta = lastFocused;
+  if (!ta) { alert('先点一下某个提示词输入框，把光标放到要插入的位置 🙂'); return; }
+  const s = ta.selectionStart;      // 光标起点
+  const e = ta.selectionEnd;        // 光标终点（有选中时 > 起点）
+  const before = ta.value.slice(0, s);
+  const after  = ta.value.slice(e);
+  // 前面不是空格/逗号结尾时，自动补一个 ", "，避免出现 "rainmasterpiece" 这种粘连
+  const sep = (before.length && !/[\s,]$/.test(before)) ? ', ' : '';
+  const piece = sep + text;
+  ta.value = before + piece + after;
+  // 插完把光标放到插入内容的后面，方便连续插入
+  ta.selectionStart = ta.selectionEnd = s + piece.length;
+  ta.focus();
+}
+
+// 把工坊里编辑后的内容写回卡片 —— 这就是"验收标准"的保证
+function syncWorkshopToCards() {
+  if (workshop.hidden) return;
+  const cards = [...resultList.querySelectorAll('.card')];
+  const grouped = {};
+  document.querySelectorAll('.ws-ta').forEach(ta => {
+    // 批量模式下有多段，所以分组键必须带上段号，否则会把第2段的内容写进第1段
+    const key = `${ta.dataset.stage}|${ta.dataset.seg || ''}`;
+    (grouped[key] = grouped[key] || []).push(
+      `【镜头 ${ta.dataset.no}】\n中文：${ta.dataset.cn}\nEN：${ta.value}${ta.dataset.suffix || ''}`
+    );
+  });
+  for (const [key, arr] of Object.entries(grouped)) {
+    const [stage, seg] = key.split('|');
+    const card = cards.find(c =>
+      c.querySelector('.card-index').textContent === stage &&
+      (c.dataset.seg || '') === seg
+    );
+    if (!card) continue;
+    const text = arr.join('\n\n');
+    card.querySelector('.prompt-box').textContent = text;   // 更新卡片显示
+    card.querySelector('.btn-copy').dataset.copy  = text;   // 更新复制内容
+  }
+}
+
+// 批量模式用：只把工位灯熄灭，不清空已产出的结果
+function resetStages() {
+  stages.forEach(el => el.classList.remove('is-running', 'is-done'));
+}
+
+function resetAll() {
+  resultList.innerHTML = '';
+  wsList.innerHTML = '';
+  workshop.hidden = true;
+  lastFocused = null;
+  emptyState.hidden = false;
+  exportBar.hidden = true;
+  stages.forEach(el => el.classList.remove('is-running', 'is-done'));
+}
+
+
+
+// 记住用户最后点过的输入框（focus 不冒泡，必须用 focusin）
+wsList.addEventListener('focusin', e => {
+  if (e.target.classList.contains('ws-ta')) lastFocused = e.target;
+});
+
+
+/* ══════════ history.js ══════════ */
+// ============================================================
+// history.js —— 历史记录（第 6 课新增）
+// ------------------------------------------------------------
+// 术语：localStorage —— 浏览器自带的小仓库，存在用户电脑里，
+//   关掉浏览器也不会丢。容量约 5MB，只能存字符串。
+//   它和服务器无关，所以刷新页面、下次打开都还在。
+// ============================================================
+
+const KEY = 'novelflow_history_v1';
+const MAX = 20;   // 最多留 20 条，防止撑爆 5MB 配额
+
+function loadHistory() {
+  try {
+    const list = JSON.parse(localStorage.getItem(KEY));
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];   // 数据损坏就当没有，绝不让页面崩掉
+  }
+}
+
+function save(list) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(list));
+    return true;
+  } catch (e) {
+    // 最常见的原因：超出容量配额
+    console.warn('[history] 保存失败（可能是容量已满）', e);
+    return false;
+  }
+}
+
+// 新增一条（新的排在最前面）
+function addRecord(record) {
+  const list = loadHistory();
+  list.unshift(record);
+  const cut = list.slice(0, MAX);
+  save(cut);
+  return cut;
+}
+
+function removeRecord(id) {
+  const list = loadHistory().filter(r => r.id !== id);
+  save(list);
+  return list;
+}
+
+function clearHistory() {
+  save([]);
+  return [];
+}
+
+// 生成一条记录：只存"能还原界面"的最小数据
+function makeRecord({ raw, styleCN, cards, state }) {
+  return {
+    id: Date.now(),
+    time: new Date().toLocaleString('zh-CN', { hour12: false }),
+    title: raw.slice(0, 18) + (raw.length > 18 ? '…' : ''),
+    raw,        // 原文，载入时回填到输入框
+    styleCN,
+    cards,                                   // 6 张卡片的完整数据
+    imagePrompts: state.imagePrompts || [],  // 用于重建提示词工坊
+    videoPrompts: state.videoPrompts || []
+  };
+}
+
+
+/* ══════════ main.js ══════════ */
+// ============================================================
+// main.js —— 入口（把开关接上，串联整条流水线）
+// ============================================================
+let running = false;   // 防止连点：AI 模式下一次可能要几十秒
+
+// 八个工位函数，索引 0 对应工位①
+const STEP_FNS = [step1, step2, step3, step4, step5, step6, step7, step8];
+
+// 并行分组：同一组的工位互不依赖，可以同时请求，大幅缩短总耗时
+//   ① 文本拆解是所有人的基础 → 单独先跑
+//   ② 美术基调 / ③ 世界观设定 / ④ 角色设定 都只依赖① → 三者并行
+//   ⑤ 剧本与对白 依赖 ①+③+④（要用到世界观和角色）→ 单独跑
+//   ⑥ 分镜脚本 依赖 ⑤（按剧本拆镜头）→ 单独跑
+//   ⑦ 文生图 / ⑧ 图生视频 都只依赖 ②和⑥ → 两者并行
+// 原本 8 步排队，现在只要 5 个阶段
+const STAGE_GROUPS = [[0], [1, 2, 3], [4], [5], [6, 7]];
+
+// 最近一次运行的 state（每段一个），单步重跑时要靠它复算
+let currentStates = [];
+let currentSegCount = 1;
+
+// 主流程：async 让"等一等"变得像写普通代码一样
+async function runPipeline() {
+  if (running) return;
+  const raw = $('novelInput').value.trim();
+  if (!raw) { alert('先在左边粘贴一段小说，或者点一个示例素材 🙂'); return; }
+
+  running = true;
+  const btn = $('btnRun');
+  btn.disabled = true;
+  btn.textContent = '⏳ 生成中…';
+  const t0 = performance.now();   // 计时，看看整条流水线跑了多久
+
+  try {
+    resetAll();
+
+    // 批量模式：用单独一行的 --- 分隔，可以一次跑多段小说
+    const segs = splitSegments(raw);
+    const tpl = currentTemplate();
+    currentStates = [];          // 清空上一轮的数据
+    currentSegCount = segs.length;
+    const cards = [];          // 全部卡片（供历史存档）
+    const imagePrompts = [];   // 各段的图片提示词，最后统一合并
+    const videoPrompts = [];
+
+    for (let s = 0; s < segs.length; s++) {
+      resetStages();                       // 每段重新跑一遍工位灯
+      const multi = segs.length > 1;
+
+      // state = 流水线上的"半成品"，每个工位往里加东西
+      const state = {
+        raw: segs[s],
+        // 模板的风格词并入基础风格 → 工位②的美术基调会自动带上它
+        styleBase: [getStyle(), tpl ? tpl.styleExtra : ''].filter(Boolean).join(', '),
+        styleCN: getStyleCN() + (tpl ? ` · ${tpl.name}` : ''),
+        template: tpl,
+        segIndex: s + 1
+      };
+
+      currentStates.push(state);   // 存起来，单步重跑要用
+
+      // 按依赖分组跑：组内并行，组间串行
+      for (const group of STAGE_GROUPS) {
+        const rs = await Promise.all(group.map(async i => {
+          setStage(i + 1, 'is-running');           // 同组工位同时亮起
+          const card = await STEP_FNS[i](state);   // ★ 并行等待，不再一个一个排队
+          setStage(i + 1, 'is-done');
+          return { i, card };
+        }));
+        rs.sort((a, b) => a.i - b.i);              // 保证卡片顺序仍是 ①→⑥
+        for (const { i, card } of rs) {
+          if (multi) card.title = `第${s + 1}段 · ${card.title}`;
+          card.seg = state.segIndex;               // 段号：导出同步时对得上号
+          card.step = i + 1;                       // 工位号：单步重跑靠它定位
+          cards.push(card);
+          addCard(card);
+        }
+        await sleep(120);                          // 留一点视觉节奏
+      }
+
+      // 给本段的提示词打上段号，工坊里才能区分是哪一段的
+      (state.imagePrompts || []).forEach(p => { p.seg = state.segIndex; });
+      (state.videoPrompts || []).forEach(p => { p.seg = state.segIndex; });
+      imagePrompts.push(...(state.imagePrompts || []));
+      videoPrompts.push(...(state.videoPrompts || []));
+    }
+
+    renderWorkshop({ imagePrompts, videoPrompts });
+    exportBar.hidden = false;
+
+    // 存一条历史记录（localStorage），并刷新左侧列表
+    addRecord(makeRecord({
+      raw,
+      styleCN: getStyleCN() + (tpl ? ` · ${tpl.name}` : ''),
+      cards,
+      state: { imagePrompts, videoPrompts }
+    }));
+    renderHistory();
+
+    console.log(`⏱ 流水线耗时 ${((performance.now() - t0) / 1000).toFixed(1)} 秒`);
+    // 存到全局变量：按 F12 打开控制台，输入 __STATE 回车可查看完整数据结构
+    // （原来是 state，但 state 定义在循环内部，这里取不到，会抛 ReferenceError —— 已改为数组）
+    window.__STATE = currentStates;
+  } finally {
+    // finally：无论成功还是报错，都把按钮恢复原样（很重要的健壮性习惯）
+    running = false;
+    btn.disabled = false;
+    btn.textContent = '▶ 运行流水线';
+  }
+}
+
+/* ---- 单步重跑：只重算某一个工位，其余结果原样保留 ---- */
+async function rerunStep(step, seg) {
+  if (running) return;
+  const state = currentStates.find(s => s.segIndex === seg);
+  if (!state) { alert('找不到这一步的运行数据，请重新运行整条流水线'); return; }
+
+  running = true;
+  setStage(step, 'is-running');
+  try {
+    const card = await STEP_FNS[step - 1](state);
+    setStage(step, 'is-done');
+    card.seg = seg;
+    card.step = step;
+    if (currentSegCount > 1) card.title = `第${seg}段 · ${card.title}`;
+    updateCard(step, seg, card);
+  } finally {
+    running = false;
+  }
+}
+
+// 事件委托：点任一卡片上的「重跑此步」
+resultList.addEventListener('click', e => {
+  const btn = e.target.closest('.btn-rerun');
+  if (!btn) return;
+  const el = btn.closest('.card');
+  rerunStep(Number(el.dataset.step), Number(el.dataset.seg || 1));
+});
+
+/* ============================================================
+   5. 事件绑定（把开关接上）
+   ============================================================ */
+
+// 风格选择：事件委托 —— 只给父容器装一个开关
+$('styleGroup').addEventListener('click', e => {
+  const btn = e.target.closest('.chip');
+  if (!btn) return;
+  [...$('styleGroup').children].forEach(c => c.classList.remove('is-active'));
+  btn.classList.add('is-active');   // CSS 里的放大动画会自动触发
+});
+
+// 模板市场：一键切换整套提示词策略
+$('tplGroup').addEventListener('click', e => {
+  const btn = e.target.closest('.chip');
+  if (!btn) return;
+  [...$('tplGroup').children].forEach(c => c.classList.remove('is-active'));
+  btn.classList.add('is-active');
+});
+
+// 示例素材：点一下自动填入文本框
+$('demoGroup').addEventListener('click', e => {
+  const btn = e.target.closest('.chip');
+  if (!btn) return;
+  $('novelInput').value = DEMOS[btn.dataset.demo] || '';
+});
+
+// 批量模式：按单独一行的 --- 或 === 切分成多段
+function splitSegments(text) {
+  const parts = text
+    .split(/\n\s*-{3,}\s*\n|\n\s*={3,}\s*\n/g)
+    .map(s => s.trim())
+    .filter(Boolean);
+  return parts.length ? parts : [text];   // 没分隔符就当成一段
+}
+
+// 当前选中的模板（选了"不使用"就返回 null）
+function currentTemplate() {
+  const el = $('tplGroup')?.querySelector('.chip.is-active');
+  const id = el?.dataset.tpl;
+  return id ? TEMPLATES.find(t => t.id === id) : null;
+}
+
+function getStyle() {
+  return $('styleGroup').querySelector('.chip.is-active')?.dataset.value || 'cinematic realistic';
+}
+function getStyleCN() {
+  return $('styleGroup').querySelector('.chip.is-active')?.textContent || '电影写实';
+}
+
+$('btnRun').addEventListener('click', runPipeline);
+
+// 复制文本：优先用现代 API，失败则回退到隐藏输入框的老办法
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text; document.body.appendChild(ta); ta.select();
+    document.execCommand('copy'); ta.remove();
+  }
+}
+
+// 复制：同样是事件委托，动态生成的按钮也能用
+resultList.addEventListener('click', async e => {
+  const btn = e.target.closest('.btn-copy');
+  if (!btn) return;
+  await copyText(btn.dataset.copy || '');
+  const old = btn.textContent;
+  btn.textContent = '已复制 ✓';
+  setTimeout(() => { btn.textContent = old; }, 1200);
+});
+
+/* ---- 工坊的三个事件（第 4 课新增） ---- */
+
+// ① 点一键插入按钮 → 插到最后聚焦的输入框光标处
+$('wsTools').addEventListener('click', e => {
+  const btn = e.target.closest('.chip');
+  if (!btn) return;
+  insertAtCursor(btn.dataset.insert);
+});
+
+// ② 记住用户最后点过哪个输入框 —— 这段已移到 ui.js（因为 lastFocused 变量在那里）
+//    注意：focus 事件不冒泡，所以要用 focusin（它会冒泡到父容器）
+
+// ③ 工坊里的复制按钮：读取同一格里 textarea 的"当前值"（编辑后的是最新的）
+wsList.addEventListener('click', async e => {
+  const btn = e.target.closest('.btn-copy');
+  if (!btn) return;
+  const ta = btn.closest('.ws-item').querySelector('.ws-ta');
+  await copyText(ta.value);
+  btn.textContent = '已复制 ✓';
+  setTimeout(() => { btn.textContent = '复制'; }, 1200);
+});
+
+// 下载文件的通用函数：把字符串变成文件让用户下载
+function download(filename, content) {
+  const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+// 导出：把 6 张卡片的提示词拼成一个文件
+function exportAs(type) {
+  syncWorkshopToCards();   // ★ 先把工坊里编辑过的内容同步回卡片，保证导出的是最新版
+  const cards = [...resultList.querySelectorAll('.card')];
+  if (!cards.length) { alert('还没有产出，先运行流水线'); return; }
+  const data = cards.map(c => ({
+    title: c.querySelector('.card-title').textContent,
+    prompt: c.querySelector('.prompt-box').textContent,
+  }));
+  if (type === 'json') {
+    download('novelflow-prompts.json', JSON.stringify(data, null, 2));
+  } else {
+    const md = data.map(d => `## ${d.title}\n\n\`\`\`\n${d.prompt}\n\`\`\`\n`).join('\n');
+    download('novelflow-prompts.md', `# NovelFlow 提示词包\n\n${md}`);
+  }
+}
+
+$('btnCopyAll').addEventListener('click', () => {
+  syncWorkshopToCards();   // ★ 同样先同步
+  const all = [...resultList.querySelectorAll('.prompt-box')].map(e => e.textContent).join('\n\n' + '─'.repeat(40) + '\n\n');
+  navigator.clipboard.writeText(all).then(() => alert('全部提示词已复制到剪贴板'));
+});
+$('btnExportMd').addEventListener('click', () => exportAs('md'));
+$('btnExportJson').addEventListener('click', () => exportAs('json'));
+
+// 说明弹窗开关
+$('btnHelp').addEventListener('click', () => { $('helpModal').hidden = false; });
+$('btnCloseHelp').addEventListener('click', () => { $('helpModal').hidden = true; });
+$('helpModal').addEventListener('click', e => { if (e.target.id === 'helpModal') $('helpModal').hidden = true; });
+
+/* ---- 用户自带 API（BYOK）：优先于共享访问码 ---- */
+function fillApiForm() {
+  const cfg = getByokConfig();
+  $('apiBaseUrl').value = cfg.baseUrl;
+  $('apiModel').value = cfg.model;
+  $('apiKey').value = cfg.apiKey;
+}
+function currentApiForm() {
+  return {
+    baseUrl: $('apiBaseUrl').value.trim(),
+    model: $('apiModel').value.trim(),
+    apiKey: $('apiKey').value.trim()
+  };
+}
+$('btnApi').addEventListener('click', () => {
+  fillApiForm();
+  $('apiModal').hidden = false;
+});
+$('btnCloseApi').addEventListener('click', () => { $('apiModal').hidden = true; });
+$('apiModal').addEventListener('click', e => { if (e.target.id === 'apiModal') $('apiModal').hidden = true; });
+
+$('btnSaveApi').addEventListener('click', async () => {
+  const ok = setByokConfig(currentApiForm());
+  if (!ok) {
+    $('apiMsg').textContent = '请填完 API Key、Base URL 和模型名';
+    return;
+  }
+  $('apiMsg').textContent = '已保存，正在刷新状态…';
+  const info = await checkAI();
+  renderBadge(info);
+  $('apiMsg').textContent = info.available
+    ? `✓ 已启用自带 API · ${info.model}`
+    : (info.reason || '已保存，但仍未启用');
+});
+
+$('btnTestApi').addEventListener('click', async () => {
+  const ok = setByokConfig(currentApiForm());
+  if (!ok) {
+    $('apiMsg').textContent = '请填完 API Key、Base URL 和模型名';
+    return;
+  }
+  $('apiMsg').textContent = '正在用一条短消息测试…';
+  const r = await testByokConnection(12000);
+  renderBadge(await checkAI());
+  $('apiMsg').textContent = r.ok
+    ? '✓ 调用成功，自带 API 已可用'
+    : (r.reason || '测试失败，请检查配置');
+});
+
+$('btnClearApi').addEventListener('click', async () => {
+  clearByokConfig();
+  $('apiKey').value = '';
+  $('apiMsg').textContent = '已清除自带 API，恢复服务器/本地规则模式';
+  renderBadge(await checkAI());
+});
+
+/* ---- 词组标注（教好的词，第 4 次实验新增） ---- */
+
+// 弹窗开关：内嵌 词组标注工具.html
+$('btnAnnotate').addEventListener('click', () => { $('annotateModal').hidden = false; });
+$('btnCloseAnnotate').addEventListener('click', () => { $('annotateModal').hidden = true; });
+$('annotateModal').addEventListener('click', e => { if (e.target.id === 'annotateModal') $('annotateModal').hidden = true; });
+
+// 顶栏按钮显示已收录数量，收过词一眼能看到
+function renderTaughtCount() {
+  const n = getTaught().length;
+  $('btnAnnotate').textContent = n ? `词组标注(${n})` : '词组标注';
+}
+
+// 标注工具点「生成条目文件」后自动把词送回来（postMessage）
+window.addEventListener('message', e => {
+  const d = e.data;
+  if (!d || d.type !== 'nf-taught-rules' || !Array.isArray(d.rules)) return;
+  saveTaught(d.rules);   // 结构过滤在 saveTaught 里统一做
+  renderTaughtCount();
+  const st = $('taughtStatus');
+  if (st) st.textContent = `　✓ 已收录 ${getTaught().length} 条，本地规则模式即刻生效`;
+});
+renderTaughtCount();
+
+/* ---- 历史记录（第 6 课新增） ---- */
+
+// 渲染左侧的历史列表
+function renderHistory() {
+  const list = loadHistory();
+  const box = $('histList');
+  if (!list.length) {
+    box.innerHTML = '<div class="hist-empty">还没有记录，跑一次流水线就有了</div>';
+    return;
+  }
+  box.innerHTML = list.map(r => `
+    <div class="hist-item">
+      <div class="hist-main">
+        <div class="hist-title" title="${esc(r.title)}">${esc(r.title)}</div>
+        <div class="hist-meta">${esc(r.time)} · ${esc(r.styleCN)}</div>
+      </div>
+      <button class="hist-btn" data-load="${r.id}">载入</button>
+      <button class="hist-btn" data-del="${r.id}">删除</button>
+    </div>
+  `).join('');
+}
+
+// 载入一条历史：把卡片和提示词工坊一起还原
+function loadRecord(id) {
+  const rec = loadHistory().find(r => r.id === Number(id));
+  if (!rec) return;
+  resetAll();
+  $('novelInput').value = rec.raw || '';               // 回填原文
+  rec.cards.forEach(c => addCard(c));                  // 重建 6 张卡片
+  renderWorkshop({ imagePrompts: rec.imagePrompts, videoPrompts: rec.videoPrompts });
+  exportBar.hidden = false;
+}
+
+// 事件委托：载入 / 删除
+$('histList').addEventListener('click', e => {
+  const btn = e.target.closest('.hist-btn');
+  if (!btn) return;
+  if (btn.dataset.load) loadRecord(btn.dataset.load);
+  if (btn.dataset.del) { removeRecord(Number(btn.dataset.del)); renderHistory(); }
+});
+
+$('btnClearHist').addEventListener('click', () => {
+  if (!confirm('确定清空全部历史记录？此操作不可恢复。')) return;
+  clearHistory();
+  renderHistory();
+});
+
+/* ---- 启动时探测 AI 是否可用，并在顶栏显示模式徽章 ---- */
+function renderBadge(info) {
+  const badge = $('modeBadge');
+  if (info.available) {
+    const label = info.mode === 'byok' ? '自带 API' : 'AI 模式';
+    badge.textContent = `🟢 ${label} · ${info.model}`;
+    badge.classList.add('is-ai');
+    badge.title = info.mode === 'byok'
+      ? '使用你自己的 API Key，不消耗网页提供方的额度'
+      : '已连接服务器代理的大模型，输出由 AI 生成';
+  } else {
+    badge.textContent = '⚪ 本地规则模式';
+    badge.classList.remove('is-ai');
+    badge.title = info.reason || '未配置 API Key，当前使用本地规则引擎';
+  }
+}
+
+// 访问码：只存在本机浏览器，不写进网页代码（共享码由服务提供方给）
+$('accessCode').value = localStorage.getItem('nf_access_code') || '';
+$('btnSaveCode').addEventListener('click', async () => {
+  const code = $('accessCode').value.trim();
+  localStorage.setItem('nf_access_code', code);
+  setAccessCode(code);
+  $('codeMsg').textContent = '正在连接…';
+  const info = await checkAI();
+  renderBadge(info);
+  $('codeMsg').textContent = info.available
+    ? '✓ 连接成功'
+    : (info.reason || '未能连接，仍可用本地规则');
+});
+
+(async function init() {
+  renderHistory();          // 先把历史列表画出来
+  fillApiForm();            // 恢复当前标签页内已填的自带 API 配置
+  const savedCode = localStorage.getItem('nf_access_code') || '';
+  if (savedCode) setAccessCode(savedCode);
+  renderBadge(await checkAI());
+})();
+
+</script>
+</body>
+</html>

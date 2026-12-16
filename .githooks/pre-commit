@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -e
+node scripts/harness-check.js "$@"
+node scripts/quality-gate.js
