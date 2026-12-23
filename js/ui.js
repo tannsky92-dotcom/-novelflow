@@ -54,6 +54,24 @@ export function setStage(n, cls) {
   if (cls) el.classList.add(cls);
 }
 
+// 预计成片时长：按各段分镜脚本里的每镜 dur 汇总，显示在结果区顶部
+export function renderVideoEstimate(states) {
+  const box = $('videoEstimate');
+  if (!box) return;
+  const list = (Array.isArray(states) ? states : [states]).filter(Boolean);
+  const shots = list.flatMap(s => s.shots || []);
+  if (!shots.length) { box.hidden = true; return; }
+  const durs = shots.map(s => Number(s.dur) || 0);
+  const total = durs.reduce((a, b) => a + b, 0);
+  const min = Math.min(...durs), max = Math.max(...durs);
+  const text = total >= 60 ? `${Math.floor(total / 60)} 分 ${total % 60} 秒` : `${total} 秒`;
+  $('veTotal').textContent = `约 ${text}`;
+  $('veDetail').textContent = `${shots.length} 个镜头 · 单镜 ${min}–${max} 秒` +
+    (list.length > 1 ? ` · 共 ${list.length} 段` : '') +
+    '（按分镜脚本估算，最终以外部视频工具为准）';
+  box.hidden = false;
+}
+
 /* ---- 提示词工坊（第 4 课新增） ---- */
 export const workshop = $('workshop');
 export const wsList = $('wsList');
@@ -141,6 +159,8 @@ export function resetAll() {
   lastFocused = null;
   emptyState.hidden = false;
   exportBar.hidden = true;
+  const ve = $('videoEstimate');
+  if (ve) ve.hidden = true;
   stages.forEach(el => el.classList.remove('is-running', 'is-done'));
 }
 

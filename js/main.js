@@ -10,7 +10,8 @@ import {
 import { loadHistory, addRecord, removeRecord, clearHistory, makeRecord } from './history.js';
 import { saveTaught, getTaught } from './rules.js';
 import {
-  addCard, updateCard, setStage, resetAll, resetStages, renderWorkshop, syncWorkshopToCards, insertAtCursor,
+  addCard, updateCard, setStage, resetAll, resetStages, renderWorkshop, renderVideoEstimate,
+  syncWorkshopToCards, insertAtCursor,
   resultList, exportBar, wsList
 } from './ui.js';
 import { TEMPLATES } from './templates.js';
@@ -99,6 +100,7 @@ async function runPipeline() {
     }
 
     renderWorkshop({ imagePrompts, videoPrompts });
+    renderVideoEstimate(currentStates);
     exportBar.hidden = false;
 
     // 存一条历史记录（localStorage），并刷新左侧列表
@@ -137,6 +139,7 @@ async function rerunStep(step, seg) {
     card.step = step;
     if (currentSegCount > 1) card.title = `第${seg}段 · ${card.title}`;
     updateCard(step, seg, card);
+    renderVideoEstimate(currentStates);
   } finally {
     running = false;
   }

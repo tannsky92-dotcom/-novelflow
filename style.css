@@ -398,6 +398,22 @@
     .modal-sub { font-size: 12px; color: var(--text); opacity: .85; }
     .modal-box-wide iframe { flex: 1; width: 100%; border: 1px solid var(--gold-dk); border-radius: 6px; background: #17161a; }
     .modal-box-wide .btn-primary { align-self: flex-end; margin: 0; }
+    /* 预计成片时长汇总条：放在结果区顶部，一眼看到大概要生成几秒视频 */
+    .video-estimate {
+      display: flex; align-items: baseline; flex-wrap: wrap; gap: 10px;
+      padding: 10px 14px; margin: 0 0 12px;
+      background: linear-gradient(90deg, rgba(212,175,55,.14), rgba(212,175,55,.03));
+      border: 1px solid var(--gold-dk); border-left: 3px solid var(--gold);
+      border-radius: 4px;
+    }
+    .ve-label { font-size: 12px; color: var(--gold-lt); letter-spacing: 1px; }
+    .ve-total {
+      font-size: 20px; font-weight: 700; color: var(--gold-lt);
+      background: linear-gradient(135deg, var(--gold-lt), var(--gold));
+      -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .ve-detail { font-size: 12px; color: var(--text-dim); }
+
     /* hidden 属性：HTML 里写了 hidden 就隐藏。这里强制加 display:none 防被覆盖 */
     [hidden] { display: none !important; }
 

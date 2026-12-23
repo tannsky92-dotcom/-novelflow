@@ -131,6 +131,13 @@
 
       <h2 class="panel-title">② 产出结果</h2>
 
+      <!-- 预计成片时长：按分镜脚本每镜 dur 汇总，不用翻卡片 -->
+      <div class="video-estimate" id="videoEstimate" hidden>
+        <span class="ve-label">预计成片时长</span>
+        <strong class="ve-total" id="veTotal">--</strong>
+        <span class="ve-detail" id="veDetail">--</span>
+      </div>
+
       <!-- 空状态提示：还没运行时显示 -->
       <div class="empty-state" id="emptyState">
         <div class="empty-icon">🎞️</div>

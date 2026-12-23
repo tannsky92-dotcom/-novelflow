@@ -435,6 +435,22 @@
     .modal-sub { font-size: 12px; color: var(--text); opacity: .85; }
     .modal-box-wide iframe { flex: 1; width: 100%; border: 1px solid var(--gold-dk); border-radius: 6px; background: #17161a; }
     .modal-box-wide .btn-primary { align-self: flex-end; margin: 0; }
+    /* 预计成片时长汇总条：放在结果区顶部，一眼看到大概要生成几秒视频 */
+    .video-estimate {
+      display: flex; align-items: baseline; flex-wrap: wrap; gap: 10px;
+      padding: 10px 14px; margin: 0 0 12px;
+      background: linear-gradient(90deg, rgba(212,175,55,.14), rgba(212,175,55,.03));
+      border: 1px solid var(--gold-dk); border-left: 3px solid var(--gold);
+      border-radius: 4px;
+    }
+    .ve-label { font-size: 12px; color: var(--gold-lt); letter-spacing: 1px; }
+    .ve-total {
+      font-size: 20px; font-weight: 700; color: var(--gold-lt);
+      background: linear-gradient(135deg, var(--gold-lt), var(--gold));
+      -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .ve-detail { font-size: 12px; color: var(--text-dim); }
+
     /* hidden 属性：HTML 里写了 hidden 就隐藏。这里强制加 display:none 防被覆盖 */
     [hidden] { display: none !important; }
 
@@ -541,6 +557,13 @@
     <section class="panel panel-output">
 
       <h2 class="panel-title">② 产出结果</h2>
+
+      <!-- 预计成片时长：按分镜脚本每镜 dur 汇总，不用翻卡片 -->
+      <div class="video-estimate" id="videoEstimate" hidden>
+        <span class="ve-label">预计成片时长</span>
+        <strong class="ve-total" id="veTotal">--</strong>
+        <span class="ve-detail" id="veDetail">--</span>
+      </div>
 
       <!-- 空状态提示：还没运行时显示 -->
       <div class="empty-state" id="emptyState">
@@ -2105,6 +2128,24 @@ function setStage(n, cls) {
   if (cls) el.classList.add(cls);
 }
 
+// 预计成片时长：按各段分镜脚本里的每镜 dur 汇总，显示在结果区顶部
+function renderVideoEstimate(states) {
+  const box = $('videoEstimate');
+  if (!box) return;
+  const list = (Array.isArray(states) ? states : [states]).filter(Boolean);
+  const shots = list.flatMap(s => s.shots || []);
+  if (!shots.length) { box.hidden = true; return; }
+  const durs = shots.map(s => Number(s.dur) || 0);
+  const total = durs.reduce((a, b) => a + b, 0);
+  const min = Math.min(...durs), max = Math.max(...durs);
+  const text = total >= 60 ? `${Math.floor(total / 60)} 分 ${total % 60} 秒` : `${total} 秒`;
+  $('veTotal').textContent = `约 ${text}`;
+  $('veDetail').textContent = `${shots.length} 个镜头 · 单镜 ${min}–${max} 秒` +
+    (list.length > 1 ? ` · 共 ${list.length} 段` : '') +
+    '（按分镜脚本估算，最终以外部视频工具为准）';
+  box.hidden = false;
+}
+
 /* ---- 提示词工坊（第 4 课新增） ---- */
 const workshop = $('workshop');
 const wsList = $('wsList');
@@ -2192,6 +2233,8 @@ function resetAll() {
   lastFocused = null;
   emptyState.hidden = false;
   exportBar.hidden = true;
+  const ve = $('videoEstimate');
+  if (ve) ve.hidden = true;
   stages.forEach(el => el.classList.remove('is-running', 'is-done'));
 }
 
@@ -2359,6 +2402,7 @@ async function runPipeline() {
     }
 
     renderWorkshop({ imagePrompts, videoPrompts });
+    renderVideoEstimate(currentStates);
     exportBar.hidden = false;
 
     // 存一条历史记录（localStorage），并刷新左侧列表
@@ -2397,6 +2441,7 @@ async function rerunStep(step, seg) {
     card.step = step;
     if (currentSegCount > 1) card.title = `第${seg}段 · ${card.title}`;
     updateCard(step, seg, card);
+    renderVideoEstimate(currentStates);
   } finally {
     running = false;
   }
